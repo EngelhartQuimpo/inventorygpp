@@ -1,0 +1,94 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum MovementType {
+  SALE
+  RESTOCK
+  ADJUSTMENT
+}
+
+enum ReorderStatus {
+  PENDING
+  ORDERED
+  RECEIVED
+  DISMISSED
+}
+
+model Product {
+  id          String          @id @default(cuid())
+  name        String
+  category    String
+  model       String?
+  storage     String?
+  color       String?
+  sku         String          @unique
+  description String?
+  imageUrl    String?
+  price       Decimal         @db.Decimal(12, 2)
+  costPrice   Decimal         @db.Decimal(12, 2)
+  quantity    Int             @default(0)
+  minStock    Int             @default(5)
+  maxStock    Int             @default(50)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  sales       Sale[]
+  movements   StockMovement[]
+  reorder     ReorderRequest?
+
+  @@index([category])
+  @@index([quantity, minStock])
+}
+
+model Sale {
+  id              String   @id @default(cuid())
+  reference       String   @unique
+  productId       String?
+  productName     String?
+  productCategory String?
+  actorName       String?
+  actorRole       String?
+  quantity        Int
+  unitPrice       Decimal  @db.Decimal(12, 2)
+  costPrice       Decimal  @db.Decimal(12, 2)
+  customer        String?
+  createdAt       DateTime @default(now())
+  product         Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([productId])
+}
+
+model StockMovement {
+  id              String       @id @default(cuid())
+  productId       String?
+  productName     String?
+  productCategory String?
+  actorName       String?
+  actorRole       String?
+  type            MovementType
+  quantity        Int
+  reference       String?
+  note            String?
+  createdAt       DateTime     @default(now())
+  product         Product?     @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([productId])
+}
+
+model ReorderRequest {
+  id          String        @id @default(cuid())
+  productId   String        @unique
+  quantity    Int
+  status      ReorderStatus @default(PENDING)
+  estimatedAt DateTime      @default(now())
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  product     Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+}

@@ -3,18 +3,41 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "npm run dev:inner",
+    "dev:local": "hexclave dev --config-file ./hexclave.config.ts -- npm run dev:inner",
+    "dev:inner": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "postinstall": "prisma generate",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:studio": "prisma studio",
+    "admin:bootstrap": "hexclave dev --config-file ./hexclave.config.ts -- node scripts/bootstrap-admin.mjs",
+    "admin:bootstrap:cloud": "node scripts/bootstrap-admin.mjs"
   },
   "dependencies": {
+    "@base-ui/react": "^1.8.0",
+    "@hexclave/js": "^1.0.123",
+    "@hexclave/next": "^1.0.123",
+    "@prisma/adapter-neon": "^7.10.0",
+    "@prisma/client": "^7.10.0",
+    "@uploadthing/react": "^7.3.3",
+    "class-variance-authority": "^0.7.1",
+    "cn": "^0.4.0",
+    "lucide-react": "^1.48.0",
     "next": "16.3.6",
     "react": "19.2.8",
-    "react-dom": "19.2.8"
+    "react-dom": "19.2.8",
+    "shadcn": "^4.21.0",
+    "tw-animate-css": "^1.4.0",
+    "uploadthing": "^7.7.4",
+    "zod": "^4.6.5"
   },
   "devDependencies": {
+    "@hexclave/cli": "^1.0.123",
     "@tailwindcss/postcss": "^4",
     "babel-plugin-react-compiler": "1.0.0",
+    "prisma": "^7.10.0",
     "tailwindcss": "^4"
   }
 }
