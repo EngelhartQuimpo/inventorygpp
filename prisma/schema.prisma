@@ -11,6 +11,7 @@ enum MovementType {
   SALE
   RESTOCK
   ADJUSTMENT
+  DELETE
 }
 
 enum ReorderStatus {

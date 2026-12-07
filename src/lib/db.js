@@ -9,8 +9,14 @@ function createPrismaClient() {
     throw new Error("DATABASE_URL is missing. Follow SETUP.md to connect Neon.");
   }
 
-  const adapter = new PrismaNeon({ connectionString: process.env.DATABASE_URL });
-  return new PrismaClient({ adapter });
+  const adapter = new PrismaNeon({
+    connectionString: process.env.DATABASE_URL,
+    connectionTimeoutMillis: 10_000,
+  });
+  return new PrismaClient({
+    adapter,
+    transactionOptions: { maxWait: 10_000, timeout: 20_000 },
+  });
 }
 
 export function getPrismaClient() {

@@ -43,21 +43,31 @@ export async function createProduct(_previousState, formData) {
 
   const { getPrismaClient } = await import("../db");
   const prisma = getPrismaClient();
-  await prisma.$transaction(async (transaction) => {
-    const product = await transaction.product.create({
-      data: {
-        ...parsed.data,
-        imageUrl: parsed.data.imageUrl || null,
-        model: parsed.data.model || null,
-        storage: parsed.data.storage || null,
-        color: parsed.data.color || null,
-        description: parsed.data.description || null,
-      },
+  try {
+    await prisma.$transaction(async (transaction) => {
+      const product = await transaction.product.create({
+        data: {
+          ...parsed.data,
+          imageUrl: parsed.data.imageUrl || null,
+          model: parsed.data.model || null,
+          storage: parsed.data.storage || null,
+          color: parsed.data.color || null,
+          description: parsed.data.description || null,
+        },
+      });
+      if (product.quantity > 0) {
+        await transaction.stockMovement.create({ data: { productId: product.id, productName: product.name, productCategory: product.category, actorName, actorRole: role, type: "RESTOCK", quantity: product.quantity, reference: "initial-stock", note: "Opening stock" } });
+      }
     });
-    if (product.quantity > 0) {
-      await transaction.stockMovement.create({ data: { productId: product.id, productName: product.name, productCategory: product.category, actorName, actorRole: role, type: "RESTOCK", quantity: product.quantity, reference: "initial-stock", note: "Opening stock" } });
+  } catch (error) {
+    if (error?.code === "P2002") return { error: "That SKU is already assigned to another product." };
+    if (error?.code === "P2028" && error instanceof Error && error.message.includes("Unable to start a transaction in the given time")) {
+      console.error("Product creation transaction timed out:", error);
+      return { error: "The database took too long to respond. Please try again in a few seconds." };
     }
-  });
+    console.error("Product creation failed:", error);
+    return { error: "Could not save this product. Please try again." };
+  }
   revalidatePath("/inventory");
   revalidatePath("/dashboard");
   return { success: true };
@@ -135,7 +145,9 @@ export async function updateProduct(_previousState, formData) {
 }
 
 export async function deleteProduct(formData) {
-  await requireActiveUser();
+  const user = await requireActiveUser();
+  const role = user.serverMetadata?.role === "manager" ? "manager" : user.serverMetadata?.role === "admin" ? "admin" : "staff";
+  const actorName = user.displayName || user.primaryEmail || "Team member";
   const productId = String(formData.get("productId") ?? "");
   if (!productId) return { error: "Product ID is missing." };
   if (!process.env.DATABASE_URL) return { error: "Connect Neon before deleting inventory. See SETUP.md." };
@@ -154,10 +166,29 @@ export async function deleteProduct(formData) {
         where: { productId },
         data: { productName: product.name, productCategory: product.category },
       });
+      await transaction.stockMovement.create({
+        data: {
+          productId,
+          productName: product.name,
+          productCategory: product.category,
+          type: "DELETE",
+          quantity: -product.quantity,
+          reference: "product-deletion",
+          note: "Product deleted from inventory",
+          actorName,
+          actorRole: role,
+        },
+      });
       await transaction.product.delete({ where: { id: productId } });
     });
   } catch (error) {
-    return { error: error instanceof Error && "code" in error && error.code === "P2025" ? "Product not found." : "Could not delete the product." };
+    if (error instanceof Error && "code" in error && error.code === "P2025") return { error: "Product not found." };
+    if (error instanceof Error && "code" in error && error.code === "P2028") {
+      console.error("Product deletion transaction failed:", error);
+      return { error: "The database took too long to respond. Please try again in a few seconds." };
+    }
+    console.error("Product deletion failed:", error);
+    return { error: "Could not delete the product. Check the server logs for details." };
   }
   revalidatePath("/inventory");
   revalidatePath("/dashboard");

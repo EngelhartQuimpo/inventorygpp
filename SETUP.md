@@ -51,6 +51,12 @@ There is no default admin login. Set `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_P
 
 For deployment, add the hosted project ID to `NEXT_PUBLIC_HEXCLAVE_PROJECT_ID` and its server key to `HEXCLAVE_SECRET_SERVER_KEY` in the deployment environment. Never expose the server key with a `NEXT_PUBLIC_` prefix. Use `npm run admin:bootstrap:cloud` only when those hosted-project keys are configured. Ensure public sign-up is rejected in the hosted project before launch.
 
+## Vercel deployment
+
+In the Vercel project, open **Settings → Environment Variables** and add `DATABASE_URL` with the pooled Neon connection string (the hostname contains `-pooler`). Add it for the **Production** environment; add Preview or Development too if those deployments need persistent inventory. These credentials must remain server-side—do not use a `NEXT_PUBLIC_` prefix.
+
+Before deploying, run `npm run db:deploy` from this project with `DATABASE_URL_UNPOOLED` in `.env` set to the direct connection string for the same Neon database. This applies the checked-in migrations without resetting existing data. Then redeploy the Vercel project so its server functions receive `DATABASE_URL`. The product form remains disabled until that variable is available in the deployed environment.
+
 ## UploadThing
 
 Create an UploadThing app and copy its token into `UPLOADTHING_TOKEN` in `.env` for local development or into the deployment environment. Restart the development server after changing `.env`. The app exposes an authenticated endpoint at `/api/uploadthing` for one product image up to 4 MB. In **Products → Add Product** (or when editing a product), upload the image and then save the form; the uploaded image URL is stored with the product. The Settings page reports whether the token is configured; it does not verify the token against UploadThing.
