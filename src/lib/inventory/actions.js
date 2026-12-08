@@ -1,212 +1,406 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { forbidden } from "next/navigation";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { hexclaveServerApp, requireActiveUser, requireAdminUser } from "../auth/server";
 
-const productSchema = z.object({
-  name: z.string().trim().min(2),
-  category: z.string().trim().min(1),
-  sku: z.string().trim().min(2),
-  price: z.coerce.number().positive(),
-  costPrice: z.coerce.number().min(0),
+const plainText = (maxLength, minLength = 0) => z.string()
+  .trim()
+  .max(maxLength)
+  .transform((value) => value.replace(/[\u0000-\u001f\u007f]/g, ""))
+  .pipe(z.string().min(minLength).max(maxLength));
+
+const optionalText = (maxLength) => z.preprocess(
+  (value) => value === "" || value == null ? undefined : value,
+  plainText(maxLength).optional(),
+);
+
+const variantSchema = z.object({
+  id: optionalText(100),
+  sku: plainText(100, 2),
+  modelCode: optionalText(100),
+  storage: optionalText(100),
+  color: optionalText(100),
+  price: z.coerce.number().finite().positive(),
+  costPrice: z.coerce.number().finite().min(0),
   quantity: z.coerce.number().int().min(0),
   minStock: z.coerce.number().int().min(0),
   maxStock: z.coerce.number().int().positive(),
-  model: z.string().trim().optional(),
-  storage: z.string().trim().optional(),
-  color: z.string().trim().optional(),
-  description: z.string().trim().optional(),
-  imageUrl: z.string().url().optional().or(z.literal("")),
+  status: z.enum(["ACTIVE", "ARCHIVED"]).optional(),
+}).superRefine((variant, context) => {
+  if (variant.minStock > variant.maxStock) {
+    context.addIssue({ code: "custom", path: ["maxStock"], message: "Maximum stock must be at least minimum stock." });
+  }
+});
+
+const productSchema = z.object({
+  name: plainText(160, 2),
+  brand: plainText(100, 1),
+  productTypeId: z.string().trim().min(1).max(100),
+  categoryId: z.string().trim().min(1).max(100),
+  description: optionalText(2000),
+  imageUrl: z.string().max(2048).url().optional().or(z.literal("")),
+  variants: z.array(variantSchema).min(1).max(100),
+}).superRefine((product, context) => {
+  const skus = product.variants.map((variant) => variant.sku.toLowerCase());
+  if (new Set(skus).size !== skus.length) {
+    context.addIssue({ code: "custom", path: ["variants"], message: "Each variant must have a unique SKU." });
+  }
 });
 
 const employeeSchema = z.object({
-  displayName: z.string().trim().min(2),
+  displayName: plainText(120, 2),
   email: z.email().transform((value) => value.trim().toLowerCase()),
-  password: z.string().min(12),
+  password: z.string().min(12).max(256),
   role: z.enum(["staff", "manager", "admin"]),
+});
+
+const saleSchema = z.object({
+  variantId: plainText(100, 1),
+  quantity: z.coerce.number().int().positive(),
+  customer: optionalText(200),
+});
+
+const reorderStatusSchema = z.object({
+  id: plainText(100, 1),
+  status: z.enum(["ORDERED", "RECEIVED", "DISMISSED"]),
+});
+
+const employeeUpdateSchema = z.object({
+  userId: plainText(128, 1),
+  role: z.enum(["staff", "manager", "admin"]),
+  status: z.enum(["active", "inactive"]),
 });
 
 function formObject(formData, keys) {
   return Object.fromEntries(keys.map((key) => [key, formData.get(key) ?? ""]));
 }
 
-export async function createProduct(_previousState, formData) {
+function parseProductForm(formData) {
+  let variants;
+  try {
+    variants = JSON.parse(String(formData.get("variants") ?? "[]"));
+  } catch {
+    return { success: false };
+  }
+  return productSchema.safeParse({
+    ...formObject(formData, ["name", "brand", "productTypeId", "categoryId", "description", "imageUrl"]),
+    variants,
+  });
+}
+
+function roleOf(user) {
+  return ["admin", "manager", "staff"].includes(user.serverMetadata?.role)
+    ? user.serverMetadata.role
+    : "staff";
+}
+
+async function requireManager() {
   const user = await requireActiveUser();
-  if (user.serverMetadata?.role === "staff") return { error: "Staff accounts cannot add products." };
-  const role = user.serverMetadata?.role === "manager" ? "manager" : user.serverMetadata?.role === "admin" ? "admin" : "staff";
+  if (!["admin", "manager"].includes(roleOf(user))) forbidden();
+  return user;
+}
+
+function productSnapshot(product, variant) {
+  return {
+    productName: product.name,
+    productCategory: product.category.name,
+    variantSku: variant.sku,
+    variantStorage: variant.storage,
+    variantColor: variant.color,
+  };
+}
+
+function movementData(product, variant, fields = {}) {
+  return {
+    variantId: variant.id,
+    ...productSnapshot(product, variant),
+    ...fields,
+  };
+}
+
+function revalidateInventory() {
+  for (const path of [
+    "/inventory",
+    "/products",
+    "/dashboard",
+    "/reports",
+    "/sales",
+    "/stock-movements",
+    "/reorder-alerts",
+  ]) revalidatePath(path);
+}
+
+export async function createProduct(_previousState, formData) {
+  const user = await requireManager();
+  const role = roleOf(user);
   const actorName = user.displayName || user.primaryEmail || "Team member";
-  const parsed = productSchema.safeParse(formObject(formData, ["name", "category", "sku", "price", "costPrice", "quantity", "minStock", "maxStock", "model", "storage", "color", "description", "imageUrl"]));
-  if (!parsed.success) return { error: "Check the product details and try again." };
+  const parsed = parseProductForm(formData);
+  if (!parsed.success) return { error: "Check the product details and variations, including unique SKUs and stock limits." };
   if (!process.env.DATABASE_URL) return { error: "Connect Neon before saving inventory. See SETUP.md." };
 
   const { getPrismaClient } = await import("../db");
   const prisma = getPrismaClient();
   try {
     await prisma.$transaction(async (transaction) => {
+      const category = await transaction.category.findFirst({
+        where: { id: parsed.data.categoryId, productTypeId: parsed.data.productTypeId },
+      });
+      if (!category) throw new Error("Choose a category belonging to the selected product type.");
       const product = await transaction.product.create({
         data: {
-          ...parsed.data,
-          imageUrl: parsed.data.imageUrl || null,
-          model: parsed.data.model || null,
-          storage: parsed.data.storage || null,
-          color: parsed.data.color || null,
+          name: parsed.data.name,
+          brand: parsed.data.brand,
+          productTypeId: parsed.data.productTypeId,
+          categoryId: parsed.data.categoryId,
           description: parsed.data.description || null,
+          imageUrl: parsed.data.imageUrl || null,
         },
+        include: { category: true },
       });
-      if (product.quantity > 0) {
-        await transaction.stockMovement.create({ data: { productId: product.id, productName: product.name, productCategory: product.category, actorName, actorRole: role, type: "RESTOCK", quantity: product.quantity, reference: "initial-stock", note: "Opening stock" } });
+      for (const input of parsed.data.variants) {
+        const variant = await transaction.productVariant.create({
+          data: {
+            productId: product.id,
+            sku: input.sku,
+            modelCode: input.modelCode || null,
+            storage: input.storage || null,
+            color: input.color || null,
+            price: input.price,
+            costPrice: input.costPrice,
+            quantity: input.quantity,
+            minStock: input.minStock,
+            maxStock: input.maxStock,
+          },
+        });
+        if (variant.quantity > 0) {
+          await transaction.stockMovement.create({
+            data: movementData(product, variant, {
+              actorName,
+              actorRole: role,
+              type: "RESTOCK",
+              quantity: variant.quantity,
+              reference: "initial-stock",
+              note: "Opening stock",
+            }),
+          });
+        }
       }
     });
   } catch (error) {
-    if (error?.code === "P2002") return { error: "That SKU is already assigned to another product." };
-    if (error?.code === "P2028" && error instanceof Error && error.message.includes("Unable to start a transaction in the given time")) {
-      console.error("Product creation transaction timed out:", error);
-      return { error: "The database took too long to respond. Please try again in a few seconds." };
-    }
+    if (error?.code === "P2002") return { error: "That SKU is already assigned to another variant." };
+    if (error instanceof Error && error.message.startsWith("Choose a category")) return { error: error.message };
     console.error("Product creation failed:", error);
     return { error: "Could not save this product. Please try again." };
   }
-  revalidatePath("/inventory");
-  revalidatePath("/dashboard");
+  revalidateInventory();
   return { success: true };
 }
 
 export async function updateProduct(_previousState, formData) {
   const user = await requireActiveUser();
-  const role = user.serverMetadata?.role === "manager" ? "manager" : user.serverMetadata?.role === "admin" ? "admin" : "staff";
+  const role = roleOf(user);
   const actorName = user.displayName || user.primaryEmail || "Team member";
-  const productId = String(formData.get("productId") ?? "");
-  if (!productId) return { error: "Product ID is missing." };
-  if (role === "staff" && process.env.DATABASE_URL) {
-    const { getPrismaClient } = await import("../db");
-    const existing = await getPrismaClient().product.findUnique({ where: { id: productId } });
-    if (existing) {
-      formData.set("price", String(existing.price));
-      formData.set("costPrice", String(existing.costPrice));
-      formData.set("quantity", String(existing.quantity));
-      formData.set("minStock", String(existing.minStock));
-      formData.set("maxStock", String(existing.maxStock));
-    }
-  }
-  const parsed = productSchema.safeParse(formObject(formData, ["name", "category", "sku", "price", "costPrice", "quantity", "minStock", "maxStock", "model", "storage", "color", "description", "imageUrl"]));
-  if (!parsed.success) return { error: "Check the product details and try again." };
+  const productIdResult = plainText(100, 1).safeParse(formData.get("productId"));
+  if (!productIdResult.success) return { error: "Product ID is missing or invalid." };
+  const productId = productIdResult.data;
+  const parsed = parseProductForm(formData);
+  if (!parsed.success) return { error: "Check the product details and variations, including unique SKUs and stock limits." };
   if (!process.env.DATABASE_URL) return { error: "Connect Neon before editing inventory. See SETUP.md." };
 
   const { getPrismaClient } = await import("../db");
   const prisma = getPrismaClient();
   try {
     await prisma.$transaction(async (transaction) => {
-      const existing = await transaction.product.findUnique({ where: { id: productId } });
+      const existing = await transaction.product.findUnique({
+        where: { id: productId },
+        include: { category: true, variants: true },
+      });
       if (!existing) throw new Error("Product not found.");
-      const staffPreservedData = role === "staff" ? {
-        price: existing.price,
-        costPrice: existing.costPrice,
-        quantity: existing.quantity,
-        minStock: existing.minStock,
-        maxStock: existing.maxStock,
-      } : {};
-      const updated = await transaction.product.update({
+      const category = await transaction.category.findFirst({
+        where: { id: parsed.data.categoryId, productTypeId: parsed.data.productTypeId },
+      });
+      if (!category) throw new Error("Choose a category belonging to the selected product type.");
+      const productChanges = [
+        ["name", existing.name, parsed.data.name],
+        ["brand", existing.brand, parsed.data.brand],
+        ["category", existing.category.name, category.name],
+      ].filter(([, previous, next]) => previous !== next);
+
+      const existingById = new Map(existing.variants.map((variant) => [variant.id, variant]));
+      const submittedIds = new Set();
+      for (const input of parsed.data.variants) {
+        if (!input.id) {
+          if (role === "staff") throw new Error("Staff cannot add product variations.");
+          continue;
+        }
+        if (!existingById.has(input.id) || submittedIds.has(input.id)) {
+          throw new Error("A submitted variation does not belong to this product.");
+        }
+        submittedIds.add(input.id);
+        const previous = existingById.get(input.id);
+        const status = input.status ?? previous.status;
+        if (role === "staff" && (
+          input.price !== Number(previous.price)
+          || input.costPrice !== Number(previous.costPrice)
+          || input.quantity !== previous.quantity
+          || input.minStock !== previous.minStock
+          || input.maxStock !== previous.maxStock
+          || status !== previous.status
+        )) {
+          throw new Error("Price, stock settings, and status can only be changed by a manager.");
+        }
+        if (status === "ARCHIVED" && input.quantity > 0) {
+          throw new Error("Set a variation's stock to zero before archiving it.");
+        }
+      }
+      if (existing.variants.some((variant) => !submittedIds.has(variant.id))) {
+        throw new Error("Keep every existing variation in the form. Archive unused variations instead.");
+      }
+
+      const product = await transaction.product.update({
         where: { id: productId },
         data: {
-          ...parsed.data,
-          ...staffPreservedData,
-          imageUrl: parsed.data.imageUrl || null,
-          model: parsed.data.model || null,
-          storage: parsed.data.storage || null,
-          color: parsed.data.color || null,
+          name: parsed.data.name,
+          brand: parsed.data.brand,
+          productTypeId: parsed.data.productTypeId,
+          categoryId: parsed.data.categoryId,
           description: parsed.data.description || null,
+          imageUrl: parsed.data.imageUrl || null,
         },
+        include: { category: true },
       });
-      const quantityChange = updated.quantity - existing.quantity;
-      await transaction.stockMovement.create({
-        data: {
-          productId,
-          productName: updated.name,
-          productCategory: updated.category,
-          type: "ADJUSTMENT",
-          quantity: quantityChange,
-          reference: "product-edit",
-          note: quantityChange === 0 ? "Product details edited" : "Stock changed while editing product",
-          actorName,
-          actorRole: role,
-        },
-      });
+
+      for (const input of parsed.data.variants) {
+        const data = {
+          sku: input.sku,
+          modelCode: input.modelCode || null,
+          storage: input.storage || null,
+          color: input.color || null,
+          price: input.price,
+          costPrice: input.costPrice,
+          quantity: input.quantity,
+          minStock: input.minStock,
+          maxStock: input.maxStock,
+        };
+        if (!input.id) {
+          const variant = await transaction.productVariant.create({
+            data: { ...data, productId, status: "ACTIVE" },
+          });
+          if (variant.quantity > 0) {
+            await transaction.stockMovement.create({
+              data: movementData(product, variant, {
+                actorName,
+                actorRole: role,
+                type: "RESTOCK",
+                quantity: variant.quantity,
+                reference: "initial-stock",
+                note: "Opening stock",
+              }),
+            });
+          }
+          continue;
+        }
+        const previous = existingById.get(input.id);
+        const variant = await transaction.productVariant.update({
+          where: { id: input.id },
+          data: { ...data, status: input.status ?? previous.status },
+        });
+        const quantityChange = variant.quantity - previous.quantity;
+        if (quantityChange !== 0) {
+          await transaction.stockMovement.create({
+            data: movementData(product, variant, {
+              actorName,
+              actorRole: role,
+              type: "ADJUSTMENT",
+              quantity: quantityChange,
+              reference: "variant-edit",
+              note: "Stock changed while editing variation",
+            }),
+          });
+        }
+        if (productChanges.length > 0) {
+          await transaction.stockMovement.create({
+            data: movementData(product, variant, {
+              actorName,
+              actorRole: role,
+              type: "ADJUSTMENT",
+              quantity: 0,
+              reference: "product-edit",
+              note: `Updated ${productChanges.map(([field, previous, next]) => `${field}: ${previous} → ${next}`).join("; ")}`,
+            }),
+          });
+        }
+      }
     });
   } catch (error) {
-    return { error: error?.code === "P2002" ? "That SKU is already assigned to another product." : error instanceof Error ? error.message : "Could not update this product." };
+    if (error?.code === "P2002") return { error: "That SKU is already assigned to another variant." };
+    if (error instanceof Error && ["Product not found.", "Choose a category belonging to the selected product type.", "A submitted variation does not belong to this product.", "Staff cannot add product variations.", "Price, stock settings, and status can only be changed by a manager.", "Set a variation's stock to zero before archiving it.", "Keep every existing variation in the form. Archive unused variations instead."].includes(error.message)) {
+      return { error: error.message };
+    }
+    console.error("Product update failed:", error);
+    return { error: "Could not update this product. Please try again." };
   }
-  revalidatePath("/inventory");
-  revalidatePath("/dashboard");
-  revalidatePath("/reports");
-  revalidatePath("/stock-movements");
+  revalidateInventory();
   return { success: true };
 }
 
 export async function deleteProduct(formData) {
-  const user = await requireActiveUser();
-  const role = user.serverMetadata?.role === "manager" ? "manager" : user.serverMetadata?.role === "admin" ? "admin" : "staff";
+  const user = await requireManager();
+  const role = roleOf(user);
   const actorName = user.displayName || user.primaryEmail || "Team member";
-  const productId = String(formData.get("productId") ?? "");
-  if (!productId) return { error: "Product ID is missing." };
+  const productIdResult = plainText(100, 1).safeParse(formData.get("productId"));
+  if (!productIdResult.success) return { error: "Product ID is missing or invalid." };
+  const productId = productIdResult.data;
   if (!process.env.DATABASE_URL) return { error: "Connect Neon before deleting inventory. See SETUP.md." };
 
   const { getPrismaClient } = await import("../db");
   const prisma = getPrismaClient();
   try {
     await prisma.$transaction(async (transaction) => {
-      const product = await transaction.product.findUnique({ where: { id: productId } });
+      const product = await transaction.product.findUnique({
+        where: { id: productId },
+        include: { category: true, variants: true },
+      });
       if (!product) throw new Error("Product not found.");
-      await transaction.sale.updateMany({
-        where: { productId },
-        data: { productName: product.name, productCategory: product.category },
-      });
-      await transaction.stockMovement.updateMany({
-        where: { productId },
-        data: { productName: product.name, productCategory: product.category },
-      });
-      await transaction.stockMovement.create({
-        data: {
-          productId,
-          productName: product.name,
-          productCategory: product.category,
-          type: "DELETE",
-          quantity: -product.quantity,
-          reference: "product-deletion",
-          note: "Product deleted from inventory",
-          actorName,
-          actorRole: role,
-        },
-      });
+      for (const variant of product.variants) {
+        await transaction.stockMovement.create({
+          data: movementData(product, variant, {
+            actorName,
+            actorRole: role,
+            type: "DELETE",
+            quantity: -variant.quantity,
+            reference: "product-deletion",
+            note: "Product deleted from inventory",
+          }),
+        });
+      }
       await transaction.product.delete({ where: { id: productId } });
     });
   } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "P2025") return { error: "Product not found." };
-    if (error instanceof Error && "code" in error && error.code === "P2028") {
-      console.error("Product deletion transaction failed:", error);
-      return { error: "The database took too long to respond. Please try again in a few seconds." };
-    }
+    if (error?.code === "P2025") return { error: "Product not found." };
     console.error("Product deletion failed:", error);
-    return { error: "Could not delete the product. Check the server logs for details." };
+    return { error: "Could not delete the product. Please try again." };
   }
-  revalidatePath("/inventory");
-  revalidatePath("/dashboard");
-  revalidatePath("/reports");
-  revalidatePath("/sales");
-  revalidatePath("/stock-movements");
-  revalidatePath("/reorder-alerts");
+  revalidateInventory();
   return { success: true };
 }
 
 export async function recordSale(_previousState, formData) {
   const user = await requireActiveUser();
-  const role = user.serverMetadata?.role === "manager" ? "manager" : user.serverMetadata?.role === "admin" ? "admin" : "staff";
+  const role = roleOf(user);
   const actorName = user.displayName || user.primaryEmail || "Team member";
-  const productId = String(formData.get("productId") ?? "");
-  const quantity = Number(formData.get("quantity"));
-  const customer = String(formData.get("customer") ?? "").trim();
-  if (!productId || !Number.isInteger(quantity) || quantity < 1) return { error: "Choose a product and a quantity of at least one." };
+  const parsed = saleSchema.safeParse({
+    variantId: formData.get("variantId"),
+    quantity: formData.get("quantity"),
+    customer: formData.get("customer"),
+  });
+  if (!parsed.success) {
+    return { error: "Choose a variation, enter a valid quantity, and check the customer name." };
+  }
+  const { variantId, quantity, customer } = parsed.data;
   if (!process.env.DATABASE_URL) return { error: "Connect Neon before recording sales. See SETUP.md." };
 
   const { getPrismaClient } = await import("../db");
@@ -214,65 +408,109 @@ export async function recordSale(_previousState, formData) {
   const reference = `SALE-${randomUUID()}`;
   try {
     await prisma.$transaction(async (transaction) => {
-      const product = await transaction.product.findUnique({ where: { id: productId } });
-      if (!product || product.quantity < quantity) throw new Error("Not enough stock available.");
-      const stockUpdate = await transaction.product.updateMany({
-        where: { id: productId, quantity: { gte: quantity } },
+      const variant = await transaction.productVariant.findUnique({
+        where: { id: variantId },
+        include: { product: { include: { category: true } } },
+      });
+      if (!variant || variant.status !== "ACTIVE") throw new Error("Choose an active variation.");
+      const stockUpdate = await transaction.productVariant.updateMany({
+        where: { id: variantId, status: "ACTIVE", quantity: { gte: quantity } },
         data: { quantity: { decrement: quantity } },
       });
       if (stockUpdate.count !== 1) throw new Error("Not enough stock available.");
-      await transaction.sale.create({ data: { reference, productId, productName: product.name, productCategory: product.category, actorName, actorRole: role, quantity, unitPrice: product.price, costPrice: product.costPrice, customer: customer || null } });
-      const updated = await transaction.product.findUnique({ where: { id: productId } });
-      if (!updated) throw new Error("Product not found.");
-      await transaction.stockMovement.create({ data: { productId, productName: product.name, productCategory: product.category, actorName, actorRole: role, type: "SALE", quantity: -quantity, reference } });
+      await transaction.saleItem.create({
+        data: {
+          reference,
+          variantId,
+          ...productSnapshot(variant.product, variant),
+          actorName,
+          actorRole: role,
+          quantity,
+          unitPrice: variant.price,
+          costPrice: variant.costPrice,
+          customer: customer || null,
+        },
+      });
+      const updated = await transaction.productVariant.findUnique({ where: { id: variantId } });
+      if (!updated) throw new Error("Variation not found.");
+      await transaction.stockMovement.create({
+        data: movementData(variant.product, variant, {
+          actorName,
+          actorRole: role,
+          type: "SALE",
+          quantity: -quantity,
+          reference,
+        }),
+      });
       if (updated.quantity <= updated.minStock) {
-        await transaction.reorderRequest.upsert({ where: { productId }, create: { productId, quantity: Math.max(0, updated.maxStock - updated.quantity) }, update: { quantity: Math.max(0, updated.maxStock - updated.quantity), status: "PENDING" } });
+        await transaction.reorderAlert.upsert({
+          where: { variantId },
+          create: { variantId, quantity: Math.max(0, updated.maxStock - updated.quantity) },
+          update: { quantity: Math.max(0, updated.maxStock - updated.quantity), status: "PENDING" },
+        });
       }
     });
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "Could not record the sale." };
+    if (error instanceof Error && ["Choose an active variation.", "Not enough stock available.", "Variation not found."].includes(error.message)) {
+      return { error: error.message };
+    }
+    console.error("Sale recording failed:", error);
+    return { error: "Could not record this sale. Please try again." };
   }
-  revalidatePath("/sales");
-  revalidatePath("/inventory");
-  revalidatePath("/stock-movements");
-  revalidatePath("/reorder-alerts");
-  revalidatePath("/dashboard");
+  revalidateInventory();
   return { success: true };
 }
 
 export async function updateReorderStatus(formData) {
-  await requireActiveUser();
-  const id = String(formData.get("id") ?? "");
-  const status = String(formData.get("status") ?? "");
-  if (!id || !["ORDERED", "RECEIVED", "DISMISSED"].includes(status)) return { error: "Invalid reorder update." };
-  if (!process.env.DATABASE_URL) return { error: "Connect Neon before updating reorder requests." };
+  const user = await requireManager();
+  const role = roleOf(user);
+  const actorName = user.displayName || user.primaryEmail || "Team member";
+  const parsed = reorderStatusSchema.safeParse(formObject(formData, ["id", "status"]));
+  if (!parsed.success) return { error: "Invalid reorder update." };
+  const { id, status } = parsed.data;
+  if (!process.env.DATABASE_URL) return { error: "Connect Neon before updating reorder alerts." };
   const { getPrismaClient } = await import("../db");
   const prisma = getPrismaClient();
   try {
     await prisma.$transaction(async (transaction) => {
-      const request = await transaction.reorderRequest.findUnique({ where: { id }, include: { product: { select: { name: true, category: true } } } });
-      if (!request) throw new Error("Reorder request not found.");
+      const alert = await transaction.reorderAlert.findUnique({
+        where: { id },
+        include: { variant: { include: { product: { include: { category: true } } } } },
+      });
+      if (!alert) throw new Error("Reorder alert not found.");
       const allowed = status === "ORDERED"
-        ? request.status === "PENDING"
-        : ["PENDING", "ORDERED"].includes(request.status);
-      if (!allowed) throw new Error("This reorder request has already been processed.");
-      const changed = await transaction.reorderRequest.updateMany({
-        where: { id, status: request.status },
+        ? alert.status === "PENDING"
+        : ["PENDING", "ORDERED"].includes(alert.status);
+      if (!allowed) throw new Error("This reorder alert has already been processed.");
+      const changed = await transaction.reorderAlert.updateMany({
+        where: { id, status: alert.status },
         data: { status },
       });
-      if (changed.count !== 1) throw new Error("This reorder request has already been processed.");
+      if (changed.count !== 1) throw new Error("This reorder alert has already been processed.");
       if (status === "RECEIVED") {
-        await transaction.product.update({ where: { id: request.productId }, data: { quantity: { increment: request.quantity } } });
-        await transaction.stockMovement.create({ data: { productId: request.productId, productName: request.product.name, productCategory: request.product.category, type: "RESTOCK", quantity: request.quantity, reference: id } });
+        const variant = await transaction.productVariant.update({
+          where: { id: alert.variantId },
+          data: { quantity: { increment: alert.quantity } },
+        });
+        await transaction.stockMovement.create({
+          data: movementData(alert.variant.product, variant, {
+            type: "RESTOCK",
+            quantity: alert.quantity,
+            reference: id,
+            actorName,
+            actorRole: role,
+          }),
+        });
       }
     });
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "Could not update this reorder request." };
+    if (error instanceof Error && ["Reorder alert not found.", "This reorder alert has already been processed."].includes(error.message)) {
+      return { error: error.message };
+    }
+    console.error("Reorder update failed:", error);
+    return { error: "Could not update this reorder alert. Please try again." };
   }
-  revalidatePath("/reorder-alerts");
-  revalidatePath("/inventory");
-  revalidatePath("/stock-movements");
-  revalidatePath("/dashboard");
+  revalidateInventory();
   return { success: true };
 }
 
@@ -292,7 +530,8 @@ export async function createEmployee(_previousState, formData) {
     });
     await employee.setServerMetadata({ role: parsed.data.role, status: "active" });
     await employee.setClientReadOnlyMetadata({ role: parsed.data.role, status: "active" });
-  } catch {
+  } catch (error) {
+    console.error("Employee creation failed:", error);
     return { error: "Could not create the employee. Check whether this email already has an account." };
   }
   revalidatePath("/users");
@@ -302,10 +541,9 @@ export async function createEmployee(_previousState, formData) {
 export async function updateEmployee(formData) {
   const admin = await requireAdminUser();
   if (!hexclaveServerApp) return { error: "Configure Hexclave before managing accounts." };
-  const userId = String(formData.get("userId") ?? "");
-  const role = String(formData.get("role") ?? "");
-  const status = String(formData.get("status") ?? "");
-  if (!userId || !["staff", "manager", "admin"].includes(role) || !["active", "inactive"].includes(status)) return { error: "Invalid account update." };
+  const parsed = employeeUpdateSchema.safeParse(formObject(formData, ["userId", "role", "status"]));
+  if (!parsed.success) return { error: "Invalid account update." };
+  const { userId, role, status } = parsed.data;
   if (userId === admin.id && (role !== "admin" || status !== "active")) return { error: "You cannot deactivate or remove your own administrator access." };
 
   const target = await hexclaveServerApp.getUser(userId);

@@ -14,18 +14,19 @@ You need a Neon account. Neon hosts PostgreSQL; Prisma is the code tool that cre
 1. Go to [neon.com](https://neon.com), sign in or create an account, then create a project named `GPP Inventory`. Choose a region near you and keep the default database settings.
 2. Open the project and click **Connect**. Select the project, branch, database, and role shown in that dialog. Copy both connection strings: choose the pooled connection (the hostname contains `-pooler`) for `DATABASE_URL`, and the direct/unpooled connection (no `-pooler`) for `DATABASE_URL_UNPOOLED`.
 3. In VS Code, copy `.env.example` to `.env`. In PowerShell, run `Copy-Item .env.example .env`. Open `.env` and replace the two database placeholders with the matching strings from Neon. Keep the quotes and `sslmode=require`. Never share these connection strings or commit `.env` to GitHub.
-4. In a terminal opened at the project folder, run:
+4. Before changing an existing database, create a Neon branch or database backup and confirm `.env` points to the intended project, branch, and database. The checked-in normalization migration backfills products into variants, seeds the product types/categories, retains sales and movement snapshots, and then removes the old flat product columns. Do not apply it to a production database until you have reviewed the migration and verified the backup.
+5. In a terminal opened at the project folder, generate the Prisma client and apply only the checked-in migrations:
 
 	```powershell
 	npm install
 	npm run db:generate
-	npm run db:migrate -- --name initial
+	npm run db:deploy
 	```
 
-	Prisma uses `DATABASE_URL_UNPOOLED` to connect and create the tables. `db:generate` creates the Prisma client code used by the app; `db:migrate` creates the database tables.
-5. Return to the Neon project console and open **Tables**. Make sure you are viewing the same branch and database. You should see `Product`, `Sale`, `StockMovement`, `ReorderRequest`, and Prisma's `_prisma_migrations` table. You can also run `npm run db:studio` in this project to open Prisma Studio in your browser and inspect the tables and rows.
+	Prisma uses `DATABASE_URL_UNPOOLED` to apply migrations. `db:generate` creates the Prisma client code used by the app; `db:deploy` applies the migrations committed in `prisma/migrations` and does not create a new migration.
+6. Return to the Neon project console and open **Tables**. Make sure you are viewing the same branch and database. You should see `Product`, `ProductVariant`, `ProductType`, `Category`, `SaleItem`, `StockMovement`, `ReorderAlert`, and Prisma's `_prisma_migrations` table. You can also run `npm run db:studio` in this project to open Prisma Studio in your browser and inspect the tables and rows.
 
-If a migration reports a connection error, check that both full URLs are copied correctly and belong to the same Neon project/database. The app uses the pooled URL; Prisma migrations use the direct URL.
+If a migration reports a connection error, check that both full URLs are copied correctly and belong to the same Neon project/database. The app uses the pooled URL; Prisma migrations use the direct URL. Never use `prisma migrate reset` on a database with inventory data. For local schema development, create a new migration with `npm run db:migrate -- --name <description>` only after reviewing the schema and generated SQL.
 
 ## Hexclave local development
 
@@ -64,10 +65,27 @@ Create an UploadThing app and copy its token into `UPLOADTHING_TOKEN` in `.env` 
 ## Employee access levels
 
 - **System admin:** Dashboard, all inventory and reporting pages, and User Management. Can create employee accounts and change roles/status.
-- **Manager:** Dashboard and all inventory, sales, stock, reorder, and report pages. Cannot manage employee accounts.
-- **Staff:** Inventory, sales, stock movements, reorder alerts, reports, and settings. Dashboard and User Management are unavailable.
+- **Manager:** Dashboard and all inventory, sales, stock, reorder, and report pages. Can manage products and stock; cannot manage employee accounts.
+- **Staff:** Dashboard operational metrics, read-only inventory, sales creation, stock movements, reorder alerts, and settings. Cannot manage products, make stock adjustments, view reports, or manage employee accounts.
 
-The navigation hides unavailable pages, and server-side checks also protect Dashboard access, User Management, and account-management actions.
+The navigation hides unavailable pages, and server-side checks also protect restricted routes, product and stock mutations, and account-management actions.
+
+## Two-factor authentication
+
+Signed-in users can optionally enable a TOTP authenticator in **Settings → Access and security**. Hexclave stores and enforces the authenticator factor; its secret is not stored in the inventory database. The application does not implement a local password store or a separate encryption key for MFA secrets.
+
+## Login rate limiting
+
+The login form delegates credential verification directly to Hexclave from the browser. A rate limiter implemented only in this application would be bypassable by calling Hexclave directly, so the app does not claim to enforce an IP-based 5-attempt/15-minute limit. Configure brute-force/rate limits in the Hexclave project or place authentication behind a provider-supported server-side proxy before relying on an IP-based lockout.
+
+## Application security controls
+
+- Server Actions use Next.js origin checks; the UploadThing route uses its signed upload protocol and checks the signed-in user's active status and role before accepting product images.
+- Response headers set a CSP restricting framing, plugins, base URLs, and form targets, plus `X-Frame-Options`, `X-Content-Type-Options`, and `Referrer-Policy`. HSTS is sent only in production. The CSP deliberately does not guess Hexclave or UploadThing script/connect allowlists; deployers should verify those provider origins before adding stricter resource directives.
+- Authentication credentials and TOTP secrets are handled by Hexclave, not stored in the inventory database. Do not add a local password table or expose the Hexclave server key to browser code.
+- The current Hexclave browser sign-in flow stores provider-managed session tokens in JavaScript-readable cookies. The SDK sets `Secure` on HTTPS and `SameSite=Lax`, but does not set `HttpOnly`; changing those cookies to `HttpOnly` would break this client-side flow. Meeting a strict `HttpOnly` requirement needs a provider-supported server-side sign-in/token-store flow, which this integration does not currently expose.
+- `package.json` pins patched `effect` and `@effect/platform` transitive versions to clear advisories without downgrading the current UploadThing and Prisma integrations.
+- Text inputs are length/shape validated on the server and rendered as ordinary React text, which is escaped by React. Preserve legitimate punctuation rather than stripping characters such as `<`, `&`, or apostrophes from stored business data.
 
 ## Start the app
 

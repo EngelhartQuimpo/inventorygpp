@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import {
-  Bell, Boxes, ChartNoAxesColumn, ChevronLeft, ChevronRight, CirclePlus,
+  Bell, Boxes, ChartNoAxesColumn, ChevronLeft, ChevronRight,
   LayoutDashboard, LogOut, Menu, PackagePlus, Settings, ShoppingCart,
   TrendingDown, Users, X,
 } from "lucide-react";
@@ -16,7 +16,6 @@ const mainLinks = [
   { href: "/sales", label: "Sales", icon: ShoppingCart },
   { href: "/stock-movements", label: "Stock Movements", icon: TrendingDown },
   { href: "/reorder-alerts", label: "Reorder Alerts", icon: Bell },
-  { href: "/products/new", label: "Add Product", icon: CirclePlus },
   { href: "/products", label: "Manage Products", icon: PackagePlus },
   { href: "/reports", label: "Reports", icon: ChartNoAxesColumn },
   { href: "/settings", label: "Settings", icon: Settings },
@@ -28,7 +27,7 @@ export default function WorkspaceShell({ children, user, authConfigured }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const homeHref = "/dashboard";
   const roleLinks = mainLinks.filter((link) => {
-    if (user.role === "staff" && link.href === "/products/new") return false;
+    if (user.role === "staff" && link.href === "/reports") return false;
     return true;
   });
   const links = user.role === "admin" ? [...roleLinks, { href: "/users", label: "User Management", icon: Users }] : roleLinks;

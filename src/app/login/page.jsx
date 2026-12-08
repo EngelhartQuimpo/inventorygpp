@@ -6,6 +6,12 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { useHexclaveApp } from "@hexclave/next";
 import { ArrowLeft, Eye, EyeOff, LockKeyhole, MailCheck } from "lucide-react";
+import { z } from "zod";
+
+const credentialsSchema = z.object({
+  email: z.email().max(254),
+  password: z.string().min(1).max(256),
+});
 
 export default function LoginPage() {
   const projectConfigured = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(process.env.NEXT_PUBLIC_HEXCLAVE_PROJECT_ID ?? "");
@@ -34,13 +40,20 @@ function LoginContent({ app, configured }) {
   async function handleSubmit(event) {
     event.preventDefault();
     if (!app) return;
+    const formData = new FormData(event.currentTarget);
+    const credentials = credentialsSchema.safeParse({
+      email: formData.get("email"),
+      password: formData.get("password"),
+    });
+    if (!credentials.success) {
+      setError("Enter a valid work email and password.");
+      return;
+    }
     setPending(true);
     setError("");
-    const formData = new FormData(event.currentTarget);
     try {
       const result = await app.signInWithCredential({
-        email: String(formData.get("email")),
-        password: String(formData.get("password")),
+        ...credentials.data,
         noRedirect: true,
       });
       if (result.status === "error") {
@@ -48,7 +61,12 @@ function LoginContent({ app, configured }) {
         return;
       }
       const returnTo = searchParams.get("returnTo");
-      router.replace(returnTo?.startsWith("/") ? returnTo : "/dashboard");
+      const destination = returnTo && returnTo.startsWith("/") && !returnTo.startsWith("//") && !returnTo.includes("\\")
+        ? new URL(returnTo, window.location.origin)
+        : null;
+      router.replace(destination?.origin === window.location.origin
+        ? `${destination.pathname}${destination.search}${destination.hash}`
+        : "/dashboard");
     } catch {
       setError("Unable to reach the sign-in service. Check your connection and try again.");
     } finally {

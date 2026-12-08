@@ -1,9 +1,113 @@
 import "server-only";
-import { demoMovements, demoProducts, demoReorders, demoSales, demoUsers } from "./demo-data";
+import {
+  demoCategories,
+  demoMovements,
+  demoProducts,
+  demoProductTypes,
+  demoReorders,
+  demoSales,
+  demoUsers,
+} from "./demo-data";
+
+function mapProduct(product) {
+  return {
+    id: product.id,
+    name: product.name,
+    brand: product.brand,
+    productTypeId: product.productTypeId,
+    productType: product.productType.name,
+    categoryId: product.categoryId,
+    category: product.category.name,
+    description: product.description,
+    imageUrl: product.imageUrl,
+    createdAt: product.createdAt?.toISOString?.() ?? product.createdAt,
+    updatedAt: product.updatedAt?.toISOString?.() ?? product.updatedAt,
+    variants: product.variants.map(mapVariant),
+  };
+}
+
+function mapVariant(variant) {
+  return {
+    id: variant.id,
+    productId: variant.productId,
+    sku: variant.sku,
+    modelCode: variant.modelCode,
+    storage: variant.storage,
+    color: variant.color,
+    price: Number(variant.price),
+    costPrice: Number(variant.costPrice),
+    quantity: variant.quantity,
+    minStock: variant.minStock,
+    maxStock: variant.maxStock,
+    status: variant.status,
+  };
+}
+
+function flattenVariant(product, variant) {
+  return { ...variant, ...product, variants: undefined, id: variant.id, productId: product.id };
+}
+
+function mapSale(sale) {
+  const variant = sale.variant ? mapVariant(sale.variant) : null;
+  const product = sale.variant?.product
+    ? mapProduct({ ...sale.variant.product, variants: [] })
+    : { name: sale.productName ?? "Deleted product", category: sale.productCategory ?? "Other" };
+  return {
+    ...sale,
+    unitPrice: Number(sale.unitPrice),
+    costPrice: Number(sale.costPrice),
+    createdAt: sale.createdAt.toISOString(),
+    product,
+    variant: variant ? { ...variant, product } : null,
+  };
+}
+
+function mapMovement(movement) {
+  const variant = movement.variant ? mapVariant(movement.variant) : null;
+  const product = movement.variant?.product
+    ? mapProduct({ ...movement.variant.product, variants: [] })
+    : { name: movement.productName ?? "Deleted product", category: movement.productCategory ?? "Other" };
+  return {
+    ...movement,
+    createdAt: movement.createdAt.toISOString(),
+    product,
+    variant: variant ? { ...variant, product } : null,
+  };
+}
+
+function mapReorder(alert) {
+  const variant = mapVariant(alert.variant);
+  const product = mapProduct({ ...alert.variant.product, variants: [] });
+  return {
+    ...alert,
+    variant: { ...variant, product },
+    product: { ...product, ...variant },
+    createdAt: alert.createdAt.toISOString(),
+    estimatedAt: alert.estimatedAt.toISOString(),
+  };
+}
+
+function flattenProduct(product) {
+  return {
+    ...product,
+    variants: undefined,
+    variantCount: product.variants.length,
+  };
+}
 
 export async function getInventoryData() {
   if (!process.env.DATABASE_URL) {
-    return { products: demoProducts, sales: demoSales, movements: demoMovements, reorders: demoReorders };
+    return {
+      productTypes: demoProductTypes,
+      categories: demoCategories,
+      baseProducts: demoProducts.map(flattenProduct),
+      products: demoProducts.flatMap((product) =>
+        product.variants.map((variant) => flattenVariant(product, variant)),
+      ),
+      sales: demoSales,
+      movements: demoMovements,
+      reorders: demoReorders,
+    };
   }
 
   const { isAuthConfigured } = await import("../auth/server");
@@ -11,18 +115,55 @@ export async function getInventoryData() {
 
   const { getPrismaClient } = await import("../db");
   const prisma = getPrismaClient();
-  const [products, sales, movements, reorders] = await Promise.all([
-    prisma.product.findMany({ orderBy: { createdAt: "desc" } }),
-    prisma.sale.findMany({ include: { product: { select: { name: true, category: true } } }, orderBy: { createdAt: "desc" } }),
-    prisma.stockMovement.findMany({ include: { product: true }, orderBy: { createdAt: "desc" }, take: 250 }),
-    prisma.reorderRequest.findMany({ include: { product: true }, orderBy: { createdAt: "desc" } }),
+  const [products, productTypes, categories, sales, movements, reorders] = await Promise.all([
+    prisma.product.findMany({
+      include: { productType: true, category: true, variants: true },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.productType.findMany({ orderBy: { name: "asc" } }),
+    prisma.category.findMany({ orderBy: { name: "asc" } }),
+    prisma.saleItem.findMany({
+      include: { variant: { include: { product: { include: { productType: true, category: true } } } } },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.stockMovement.findMany({
+      include: { variant: { include: { product: { include: { productType: true, category: true } } } } },
+      orderBy: { createdAt: "desc" },
+      take: 250,
+    }),
+    prisma.reorderAlert.findMany({
+      include: { variant: { include: { product: { include: { productType: true, category: true } } } } },
+      orderBy: { createdAt: "desc" },
+    }),
   ]);
+  const mappedProducts = products.map(mapProduct);
 
   return {
-    products: products.map((product) => ({ ...product, price: Number(product.price), costPrice: Number(product.costPrice) })),
-    sales: sales.map((sale) => ({ ...sale, product: sale.product ?? { name: sale.productName ?? "Deleted product", category: sale.productCategory ?? "Other" }, unitPrice: Number(sale.unitPrice), costPrice: Number(sale.costPrice), createdAt: sale.createdAt.toISOString() })),
-    movements: movements.map((movement) => ({ ...movement, product: movement.product ? { ...movement.product, price: Number(movement.product.price), costPrice: Number(movement.product.costPrice) } : { name: movement.productName ?? "Deleted product", category: movement.productCategory ?? "Other" }, createdAt: movement.createdAt.toISOString() })),
-    reorders: reorders.map((reorder) => ({ ...reorder, product: { ...reorder.product, price: Number(reorder.product.price), costPrice: Number(reorder.product.costPrice) }, createdAt: reorder.createdAt.toISOString(), estimatedAt: reorder.estimatedAt.toISOString() })),
+    productTypes: productTypes.map(({ id, name, slug }) => ({ id, name, slug })),
+    categories: categories.map(({ id, name, productTypeId }) => ({ id, name, productTypeId })),
+    baseProducts: mappedProducts.map(flattenProduct),
+    products: mappedProducts.flatMap((product) =>
+      product.variants.map((variant) => flattenVariant(product, variant)),
+    ),
+    sales: sales.map(mapSale),
+    movements: movements.map(mapMovement),
+    reorders: reorders.map(mapReorder),
+  };
+}
+
+export async function getProductTaxonomy() {
+  if (!process.env.DATABASE_URL) {
+    return { productTypes: demoProductTypes, categories: demoCategories };
+  }
+  const { getPrismaClient } = await import("../db");
+  const prisma = getPrismaClient();
+  const [productTypes, categories] = await Promise.all([
+    prisma.productType.findMany({ orderBy: { name: "asc" } }),
+    prisma.category.findMany({ orderBy: { name: "asc" } }),
+  ]);
+  return {
+    productTypes: productTypes.map(({ id, name, slug }) => ({ id, name, slug })),
+    categories: categories.map(({ id, name, productTypeId }) => ({ id, name, productTypeId })),
   };
 }
 
@@ -34,10 +175,11 @@ export async function getProductById(id) {
 
   const { getPrismaClient } = await import("../db");
   const prisma = getPrismaClient();
-  const product = await prisma.product.findUnique({ where: { id } });
-  return product
-    ? { ...product, price: Number(product.price), costPrice: Number(product.costPrice) }
-    : null;
+  const product = await prisma.product.findUnique({
+    where: { id },
+    include: { productType: true, category: true, variants: true },
+  });
+  return product ? mapProduct(product) : null;
 }
 
 export async function getManagedUsers() {

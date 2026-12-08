@@ -11,7 +11,7 @@ function createPrismaClient() {
 
   const adapter = new PrismaNeon({
     connectionString: process.env.DATABASE_URL,
-    connectionTimeoutMillis: 10_000,
+    connectionTimeoutMillis: 30_000,
   });
   return new PrismaClient({
     adapter,

@@ -1,6 +1,6 @@
 import "server-only";
 import { HexclaveServerApp } from "@hexclave/next";
-import { redirect } from "next/navigation";
+import { forbidden, redirect } from "next/navigation";
 
 const projectId = process.env.NEXT_PUBLIC_HEXCLAVE_PROJECT_ID ?? "";
 const serverKey = process.env.HEXCLAVE_SECRET_SERVER_KEY ?? "";
@@ -29,10 +29,19 @@ export async function requireActiveUser() {
 }
 
 export async function requireAdminUser() {
+  return requireRoleUser(["admin"]);
+}
+
+export async function requireManagerUser() {
+  return requireRoleUser(["admin", "manager"]);
+}
+
+export async function requireRoleUser(allowedRoles) {
   const user = await requireActiveUser();
-  if (user.serverMetadata?.role !== "admin") {
-    redirect("/inventory");
-  }
+  const role = ["admin", "manager", "staff"].includes(user.serverMetadata?.role)
+    ? user.serverMetadata.role
+    : "staff";
+  if (!allowedRoles.includes(role)) forbidden();
   return user;
 }
 

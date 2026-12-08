@@ -4,18 +4,18 @@ import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Package, Pencil, Plus, Trash2 } from "lucide-react";
-import { peso } from "../../lib/inventory/demo-data";
 import { deleteProduct } from "../../lib/inventory/actions";
 import { Dialog, PageHeader, SearchField } from "./shared";
 
 export default function ManageProductsView({ products, role = "admin" }) {
+  const canManage = role === "admin" || role === "manager";
   const [query, setQuery] = useState("");
   const [productToDelete, setProductToDelete] = useState(null);
   const [deleteError, setDeleteError] = useState("");
   const [deletePending, startDelete] = useTransition();
   const router = useRouter();
   const filteredProducts = useMemo(() => products.filter((product) =>
-    `${product.name} ${product.sku} ${product.category}`.toLowerCase().includes(query.toLowerCase())
+    `${product.name} ${product.brand} ${product.category} ${product.productType}`.toLowerCase().includes(query.toLowerCase())
   ), [products, query]);
 
   function confirmDelete() {
@@ -39,57 +39,48 @@ export default function ManageProductsView({ products, role = "admin" }) {
       <PageHeader
         title="Manage Products"
         subtitle={`${products.length} total products`}
-        actions={role !== "staff" ? <Link href="/products/new" className="button-primary"><Plus size={15} /> Add Product</Link> : null}
+        actions={canManage ? <Link href="/products/new" className="button-primary"><Plus size={15} /> Add Product</Link> : null}
       />
       <div className="table-toolbar">
-        <SearchField value={query} onChange={setQuery} placeholder="Search by name, SKU, or category..." />
+        <SearchField value={query} onChange={setQuery} placeholder="Search products, brand, or category..." />
       </div>
       <div className="table-wrap">
         <table className="data-table manage-products-table">
-          <thead>
-            <tr><th>Product</th><th>Category</th><th>SKU</th><th>Price</th><th>Stock</th><th>Status</th><th>Actions</th></tr>
-          </thead>
+          <thead><tr><th>Product</th><th>Brand</th><th>Product type</th><th>Category</th><th>Variations</th><th>Actions</th></tr></thead>
           <tbody>
-            {filteredProducts.map((product) => {
-              const lowStock = product.quantity <= product.minStock;
-              const mediumStock = product.quantity < product.maxStock / 2;
-              return (
-                <tr key={product.id}>
-                  <td>
-                    <div className="manage-product-cell">
-                      {product.imageUrl
-                        ? <img src={product.imageUrl} alt="" />
-                        : <span className="manage-product-placeholder"><Package size={15} /></span>}
-                      <div><strong>{product.name}</strong><span>{product.model || product.storage || product.category}</span></div>
-                    </div>
-                  </td>
-                  <td>{product.category}</td>
-                  <td className="mono-cell">{product.sku}</td>
-                  <td className="price-cell">{peso(product.price)}</td>
-                  <td>{product.quantity}</td>
-                  <td><span className={`status-pill ${lowStock ? "status-danger" : mediumStock ? "status-warning" : "status-good"}`}>
-                    {lowStock ? "Low Stock" : mediumStock ? "Medium" : "In Stock"}
-                  </span></td>
-                  <td>
-                    <div className="row-actions">
-                      <Link href={`/products/new?edit=${product.id}`} className="icon-button" aria-label={`Edit ${product.name}`} title="Edit product"><Pencil size={15} /></Link>
-                      <button className="icon-button" type="button" aria-label={`Delete ${product.name}`} title="Delete product" onClick={() => { setDeleteError(""); setProductToDelete(product); }}><Trash2 size={15} /></button>
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-            {filteredProducts.length === 0 ? <tr><td colSpan="7" className="empty-table">No products match your search.</td></tr> : null}
+            {filteredProducts.map((product) => (
+              <tr key={product.id}>
+                <td>
+                  <div className="manage-product-cell">
+                    {product.imageUrl
+                      ? <img src={product.imageUrl} alt="" />
+                      : <span className="manage-product-placeholder"><Package size={15} /></span>}
+                    <div><strong>{product.name}</strong><span>{product.description || "No description"}</span></div>
+                  </div>
+                </td>
+                <td>{product.brand}</td>
+                <td>{product.productType}</td>
+                <td>{product.category}</td>
+                <td>{product.variantCount}</td>
+                <td>
+                  <div className="row-actions">
+                    <Link href={`/products/new?edit=${product.id}`} className="icon-button" aria-label={`Edit ${product.name}`} title="Edit product"><Pencil size={15} /></Link>
+                    {canManage ? <button className="icon-button" type="button" aria-label={`Delete ${product.name}`} title="Delete product" onClick={() => { setDeleteError(""); setProductToDelete(product); }}><Trash2 size={15} /></button> : null}
+                  </div>
+                </td>
+              </tr>
+            ))}
+            {filteredProducts.length === 0 ? <tr><td colSpan="6" className="empty-table">No products match your search.</td></tr> : null}
           </tbody>
         </table>
       </div>
-      {productToDelete ? (
+      {canManage && productToDelete ? (
         <Dialog
           title="Delete product?"
-          description={`${productToDelete.name} will be removed from active inventory. Historical sales and stock movements will remain in the database.`}
+          description={`${productToDelete.name} and its variants will be removed from active inventory. Historical sales and stock movements will remain as snapshots.`}
           onClose={() => { if (!deletePending) setProductToDelete(null); }}
         >
-          {deleteError ? <p className="form-error">{deleteError}</p> : null}
+          {deleteError ? <p className="form-error" role="alert">{deleteError}</p> : null}
           <div className="dialog-actions">
             <button type="button" className="button-secondary" onClick={() => setProductToDelete(null)} disabled={deletePending}>Cancel</button>
             <button type="button" className="button-primary button-danger" onClick={confirmDelete} disabled={deletePending}>{deletePending ? "Deleting..." : "Delete product"}</button>

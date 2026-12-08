@@ -5,6 +5,8 @@ import Link from "next/link";
 import { formatDate, peso } from "../../lib/inventory/demo-data";
 import { MetricCard, PageHeader } from "./shared";
 
+const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
 function getMonthlySales(sales) {
   const totals = new Map();
 
@@ -25,7 +27,7 @@ function getMonthlySales(sales) {
     const key = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
     buckets.push({
       key,
-      label: new Intl.DateTimeFormat("en-PH", { month: "short", year: "numeric", timeZone: "UTC" }).format(date),
+      label: `${MONTH_LABELS[date.getUTCMonth()]} ${date.getUTCFullYear()}`,
       revenue: totals.get(key) || 0,
     });
   }
@@ -46,11 +48,27 @@ function getChartMaximum(value) {
 
 export default function DashboardView({ data, role = "admin" }) {
   const { products, sales } = data;
+  const baseProducts = data.baseProducts ?? products;
   const revenue = sales.reduce((total, sale) => total + sale.quantity * Number(sale.unitPrice), 0);
   const profit = sales.reduce((total, sale) => total + sale.quantity * (Number(sale.unitPrice) - Number(sale.costPrice)), 0);
   const stock = products.reduce((total, product) => total + product.quantity, 0);
   const lowStock = products.filter((product) => product.quantity <= product.minStock).length;
-  const bestsellers = [...products].sort((a, b) => sales.filter((sale) => sale.productId === b.id).reduce((sum, sale) => sum + sale.quantity, 0) - sales.filter((sale) => sale.productId === a.id).reduce((sum, sale) => sum + sale.quantity, 0)).slice(0, 4);
+  const bestsellers = [...products].sort((a, b) =>
+    sales.filter((sale) => sale.variantId === b.id).reduce((sum, sale) => sum + sale.quantity, 0)
+    - sales.filter((sale) => sale.variantId === a.id).reduce((sum, sale) => sum + sale.quantity, 0)
+  ).slice(0, 4);
+  const categoryTotals = Object.entries(products.reduce((groups, product) => {
+    const key = `${product.productType} / ${product.category}`;
+    groups[key] = (groups[key] || 0) + product.quantity;
+    return groups;
+  }, {}));
+  const salesByCategory = Object.entries(sales.reduce((groups, sale) => {
+    const type = sale.variant?.product.productType || "Gadgets";
+    const category = sale.product?.category || "Other";
+    const key = `${type} / ${category}`;
+    groups[key] = (groups[key] || 0) + sale.quantity * Number(sale.unitPrice);
+    return groups;
+  }, {})).sort((a, b) => b[1] - a[1]).slice(0, 5);
   const monthlySales = getMonthlySales(sales);
   const chartMaximum = getChartMaximum(Math.max(...monthlySales.map((month) => month.revenue), 0));
   const chartPoints = monthlySales.map((month, index) => ({
@@ -64,9 +82,9 @@ export default function DashboardView({ data, role = "admin" }) {
 
   return (
     <main className="workspace-content">
-      <PageHeader title="Dashboard" subtitle="Overview of your Apple products inventory and sales" />
+      <PageHeader title="Dashboard" subtitle="Overview of your products inventory and sales" />
       <div className="metric-grid dashboard-metrics">
-        <MetricCard label="Products" value={products.length} icon={Boxes} tone="blue" />
+        <MetricCard label="Products" value={baseProducts.length} icon={Boxes} tone="blue" />
         <MetricCard label="Total sales" value={sales.length} icon={ShoppingCart} tone="green" />
         <MetricCard label="Revenue" value={peso(revenue)} icon={CircleDollarSign} tone="gold" />
         {role !== "staff" ? <MetricCard label="Gross profit" value={peso(profit)} icon={ChartColumn} tone="violet" /> : null}
@@ -94,9 +112,9 @@ export default function DashboardView({ data, role = "admin" }) {
           </div>
         </section>
         <section className="surface category-surface">
-          <div className="surface-heading"><div><h2>Category breakdown</h2><p>Current inventory mix</p></div></div>
-          {Object.entries(products.reduce((categories, product) => ({ ...categories, [product.category]: (categories[product.category] || 0) + product.quantity }), {})).map(([category, quantity], index) => {
-            const normalizedCategory = category.toLowerCase();
+          <div className="surface-heading"><div><h2>Inventory and sales mix</h2><p>By product type and category</p></div></div>
+          {categoryTotals.map(([category, quantity], index) => {
+            const normalizedCategory = category.split(" / ").at(-1).toLowerCase();
             const logo = normalizedCategory === "android"
               ? "/android-logo.jpg"
               : ["iphone", "ipad", "mac"].includes(normalizedCategory)
@@ -107,11 +125,16 @@ export default function DashboardView({ data, role = "admin" }) {
                 <span className={`category-glyph category-${index % 3}`}>
                   {logo ? <img src={logo} alt="" /> : <Boxes size={14} />}
                 </span>
-                <div className="category-info"><strong>{category}</strong><span>{products.filter((product) => product.category === category).length} products · {quantity} units</span></div>
+                <div className="category-info"><strong>{category}</strong><span>{quantity} units</span></div>
               </div>
             );
           })}
           {products.length === 0 ? <p className="subtle-empty">No categories to show yet.</p> : null}
+          <div className="dashboard-sales-mix">
+            <h3>Sales revenue</h3>
+            {salesByCategory.map(([category, amount]) => <div key={category}><span>{category}</span><strong>{peso(amount)}</strong></div>)}
+            {salesByCategory.length === 0 ? <p className="subtle-empty">Sales breakdown will appear here.</p> : null}
+          </div>
         </section>
       </div>
 
@@ -122,8 +145,9 @@ export default function DashboardView({ data, role = "admin" }) {
         </section>
         <section className="surface list-surface"><div className="surface-heading"><div><h2>Best selling products</h2><p>By units sold</p></div><Link href="/inventory" className="text-link">View inventory</Link></div>
           {bestsellers.map((product) => {
-            const sold = sales.filter((sale) => sale.productId === product.id).reduce((sum, sale) => sum + sale.quantity, 0);
-            return <div className="compact-row" key={product.id}><span className="product-glyph">{product.imageUrl ? <img src={product.imageUrl} alt="" loading="lazy" /> : <Boxes size={15} />}</span><div><strong>{product.name}</strong><span>{sold} {sold === 1 ? "unit" : "units"} sold</span></div><b>{peso(product.price)}</b></div>;
+            const sold = sales.filter((sale) => sale.variantId === product.id).reduce((sum, sale) => sum + sale.quantity, 0);
+            const detail = [product.storage, product.color].filter(Boolean).join(" · ") || product.sku;
+            return <div className="compact-row" key={product.id}><span className="product-glyph">{product.imageUrl ? <img src={product.imageUrl} alt="" loading="lazy" /> : <Boxes size={10} />}</span><div><strong>{product.name}</strong><span>{detail} · {sold} {sold === 1 ? "unit" : "units"} sold</span></div><b>{peso(product.price)}</b></div>;
           })}
         </section>
       </div>
