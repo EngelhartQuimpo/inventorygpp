@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ArrowDownToLine, ChartNoAxesCombined } from "lucide-react";
+import { ArrowDownToLine, CalendarDays, ChartNoAxesCombined } from "lucide-react";
 import { peso } from "../../lib/inventory/demo-data";
 import { PageHeader, SelectField } from "./shared";
 
@@ -26,6 +26,15 @@ function csvCell(value) {
 function describeBucket(key, monthly) {
   const [year, month, day] = key.split("-").map(Number);
   return monthly ? `${MONTHS[month - 1]} ${year}` : `${MONTHS[month - 1]} ${day}`;
+}
+
+function formatRangeDate(date) {
+  return new Intl.DateTimeFormat("en-PH", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(date);
 }
 
 export default function ReportsView({ data, now = new Date().toISOString() }) {
@@ -69,7 +78,7 @@ export default function ReportsView({ data, now = new Date().toISOString() }) {
   const stockRetail = activeProducts.reduce((sum, variant) => sum + variant.quantity * Number(variant.price), 0);
 
   const groupedSales = Object.values(filteredSales.reduce((groups, sale) => {
-    const productType = sale.variant?.product.productType || "Gadgets";
+    const productType = sale.variant?.product.productType || sale.product?.productType || "Other";
     const category = sale.product?.category || "Other";
     const key = `${productType}||${category}`;
     const row = groups[key] || { productType, category, units: 0, revenue: 0, cogs: 0, profit: 0 };
@@ -180,7 +189,10 @@ export default function ReportsView({ data, now = new Date().toISOString() }) {
           <option value="today">Today</option><option value="7days">Last 7 days</option><option value="month">This month</option><option value="custom">Custom date range</option>
         </SelectField>
         {range === "custom" ? <div className="custom-date-range"><label>From<input type="date" value={customStart} max={customEnd} onChange={(event) => setCustomStart(event.target.value)} /></label><label>To<input type="date" value={customEnd} min={customStart} max={todayKey} onChange={(event) => setCustomEnd(event.target.value)} /></label></div> : null}
-        <span>{dateKey(bounds.start)} – {dateKey(bounds.end)}</span>
+        <div className="report-date-card">
+          <CalendarDays size={18} aria-hidden="true" />
+          <div><span>Report period</span><strong>{formatRangeDate(bounds.start)} – {formatRangeDate(bounds.end)}</strong></div>
+        </div>
       </div>
       <div className="metric-grid report-metrics">
         <section className="metric-card"><div><p>Revenue</p><strong>{peso(totalRevenue)}</strong></div><span className="metric-icon tone-green"><ChartNoAxesCombined size={18} /></span></section>

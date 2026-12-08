@@ -63,7 +63,7 @@ export default function DashboardView({ data, role = "admin" }) {
     return groups;
   }, {}));
   const salesByCategory = Object.entries(sales.reduce((groups, sale) => {
-    const type = sale.variant?.product.productType || "Gadgets";
+    const type = sale.variant?.product.productType || sale.product?.productType || "Other";
     const category = sale.product?.category || "Other";
     const key = `${type} / ${category}`;
     groups[key] = (groups[key] || 0) + sale.quantity * Number(sale.unitPrice);
@@ -132,7 +132,7 @@ export default function DashboardView({ data, role = "admin" }) {
           {products.length === 0 ? <p className="subtle-empty">No categories to show yet.</p> : null}
           <div className="dashboard-sales-mix">
             <h3>Sales revenue</h3>
-            {salesByCategory.map(([category, amount]) => <div key={category}><span>{category}</span><strong>{peso(amount)}</strong></div>)}
+            {salesByCategory.map(([category, amount]) => <div className="dashboard-sales-card" key={category}><span>{category}:</span><strong>{peso(amount)}</strong></div>)}
             {salesByCategory.length === 0 ? <p className="subtle-empty">Sales breakdown will appear here.</p> : null}
           </div>
         </section>

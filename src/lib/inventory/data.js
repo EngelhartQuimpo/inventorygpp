@@ -47,11 +47,16 @@ function flattenVariant(product, variant) {
   return { ...variant, ...product, variants: undefined, id: variant.id, productId: product.id };
 }
 
-function mapSale(sale) {
+function mapSale(sale, productTypeByCategory) {
   const variant = sale.variant ? mapVariant(sale.variant) : null;
+  const category = sale.productCategory ?? "Other";
   const product = sale.variant?.product
     ? mapProduct({ ...sale.variant.product, variants: [] })
-    : { name: sale.productName ?? "Deleted product", category: sale.productCategory ?? "Other" };
+    : {
+      name: sale.productName ?? "Deleted product",
+      category,
+      productType: productTypeByCategory.get(category) ?? "Other",
+    };
   return {
     ...sale,
     unitPrice: Number(sale.unitPrice),
@@ -121,7 +126,7 @@ export async function getInventoryData() {
       orderBy: { createdAt: "desc" },
     }),
     prisma.productType.findMany({ orderBy: { name: "asc" } }),
-    prisma.category.findMany({ orderBy: { name: "asc" } }),
+    prisma.category.findMany({ include: { productType: true }, orderBy: { name: "asc" } }),
     prisma.saleItem.findMany({
       include: { variant: { include: { product: { include: { productType: true, category: true } } } } },
       orderBy: { createdAt: "desc" },
@@ -137,6 +142,7 @@ export async function getInventoryData() {
     }),
   ]);
   const mappedProducts = products.map(mapProduct);
+  const productTypeByCategory = new Map(categories.map(({ name, productType }) => [name, productType.name]));
 
   return {
     productTypes: productTypes.map(({ id, name, slug }) => ({ id, name, slug })),
@@ -145,7 +151,7 @@ export async function getInventoryData() {
     products: mappedProducts.flatMap((product) =>
       product.variants.map((variant) => flattenVariant(product, variant)),
     ),
-    sales: sales.map(mapSale),
+    sales: sales.map((sale) => mapSale(sale, productTypeByCategory)),
     movements: movements.map(mapMovement),
     reorders: reorders.map(mapReorder),
   };

@@ -433,8 +433,27 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .security-note strong { font-size: 14px; }
 .security-note span { color: #435b55; font-size: 13px; }
 
+.dashboard-sales-mix { margin-top: 16px; padding-top: 14px; border-top: 1px solid #e8edef; }
+.dashboard-sales-mix h3 { margin: 0 0 9px; color: #34434a; font-size: 13px; font-weight: 650; }
+.dashboard-sales-card { display: flex; min-height: 42px; align-items: center; justify-content: space-between; gap: 12px; margin-top: 7px; padding: 9px 11px; border: 1px solid #e5eeea; border-radius: 10px; background: #f7fbf9; }
+.dashboard-sales-card span { min-width: 0; color: #43534c; font-size: 12px; }
+.dashboard-sales-card strong { flex: 0 0 auto; color: #17251f; font-size: 13px; font-weight: 700; }
+.report-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 10px 0 16px; padding: 12px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface); }
+.report-filters > .select-field { min-width: 180px; min-height: 42px; }
+.custom-date-range { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.custom-date-range label { display: grid; gap: 5px; color: #52616a; font-size: 11px; font-weight: 600; }
+.custom-date-range input { min-height: 38px; padding: 0 9px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: #26343a; font: inherit; }
+.report-date-card { display: flex; min-width: 240px; align-items: center; gap: 10px; margin-left: auto; padding: 9px 12px; border: 1px solid #dcebe4; border-radius: 11px; background: linear-gradient(135deg, #f1faf5, #fff); color: #078b64; }
+.report-date-card > div { display: grid; min-width: 0; gap: 3px; }
+.report-date-card span { color: #62736b; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.report-date-card strong { color: #263b32; font-size: 12px; font-weight: 650; }
+
 @media (max-width: 580px) {
   .product-form { padding: 16px; }
+  .report-filters { align-items: stretch; }
+  .report-filters > .select-field,
+  .report-date-card { width: 100%; min-width: 0; margin-left: 0; }
+  .dashboard-sales-card { align-items: flex-start; }
   .chart-surface,
   .category-surface,
   .list-surface,
