@@ -53,7 +53,7 @@ const productSchema = z.object({
 const employeeSchema = z.object({
   displayName: plainText(120, 2),
   email: z.email().transform((value) => value.trim().toLowerCase()),
-  password: z.string().min(12).max(256),
+  password: z.string().min(8).max(256),
   role: z.enum(["staff", "manager", "admin"]),
 });
 
@@ -591,7 +591,7 @@ export async function createEmployee(_previousState, formData) {
   await requireAdminUser();
   if (!hexclaveServerApp) return { error: "Configure Hexclave before creating accounts." };
   const parsed = employeeSchema.safeParse(formObject(formData, ["displayName", "email", "password", "role"]));
-  if (!parsed.success) return { error: "Use a valid email, a name, and a password of at least 12 characters." };
+  if (!parsed.success) return { error: "Use a valid email, a name, and a password of at least 8 characters." };
 
   try {
     const employee = await hexclaveServerApp.createUser({

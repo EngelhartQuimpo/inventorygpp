@@ -29,10 +29,10 @@ export default function Hero() {
             <span>Inventory management</span>
           </div>
           <h1 className="text-balance text-4xl font-bold leading-[1.08] sm:text-6xl lg:text-7xl">
-            Inventory for GPP Powers Gadgetshop.
+            GPP Power Gadgetshop Inventory System
           </h1>
           <p id="about" className="mx-auto mt-5 max-w-xl text-pretty text-base leading-7 text-white/60 sm:text-lg">
-            This website is dedicated solely to managing GPP Powers Gadgetshop inventory.
+            This website is dedicated solely to managing GPP Power Gadgetshop inventory.
           </p>
           <div className="mt-10 flex flex-wrap items-center justify-center gap-3">
             <a href="/login" className="inline-flex h-14 items-center justify-center rounded-2xl bg-amber-300 px-7 text-base font-semibold text-[#15131a] transition-colors hover:bg-amber-200">
