@@ -68,6 +68,11 @@ const reorderStatusSchema = z.object({
   status: z.enum(["ORDERED", "RECEIVED", "DISMISSED"]),
 });
 
+const reorderQuantitySchema = z.object({
+  id: plainText(100, 1),
+  quantity: z.coerce.number().int().min(1).max(2_147_483_647),
+});
+
 const employeeUpdateSchema = z.object({
   userId: plainText(128, 1),
   role: z.enum(["staff", "manager", "admin"]),
@@ -148,7 +153,7 @@ async function syncReorderAlert(transaction, variant) {
           status: "PENDING",
         },
       });
-    } else {
+    } else if (existing.status === "RECEIVED") {
       await transaction.reorderAlert.update({
         where: { variantId: variant.id },
         data: {
@@ -582,6 +587,42 @@ export async function updateReorderStatus(formData) {
     }
     console.error("Reorder update failed:", error);
     return { error: "Could not update this reorder alert. Please try again." };
+  }
+  revalidateInventory();
+  return { success: true };
+}
+
+export async function updateReorderQuantity(formData) {
+  await requireManager();
+  const parsed = reorderQuantitySchema.safeParse(formObject(formData, ["id", "quantity"]));
+  if (!parsed.success) return { error: "Enter a reorder quantity of at least 1." };
+  const { id, quantity } = parsed.data;
+  if (!process.env.DATABASE_URL) return { error: "Connect Neon before updating reorder alerts." };
+  const { getPrismaClient } = await import("../db");
+  const prisma = getPrismaClient();
+  try {
+    await prisma.$transaction(async (transaction) => {
+      const alert = await transaction.reorderAlert.findUnique({
+        where: { id },
+        select: { id: true, status: true },
+      });
+      if (!alert) throw new Error("Reorder alert not found.");
+      if (alert.status !== "PENDING") throw new Error("Only pending reorder alerts can be edited.");
+      const changed = await transaction.reorderAlert.updateMany({
+        where: { id, status: "PENDING" },
+        data: { quantity },
+      });
+      if (changed.count !== 1) throw new Error("Only pending reorder alerts can be edited.");
+    });
+  } catch (error) {
+    if (error instanceof Error && [
+      "Reorder alert not found.",
+      "Only pending reorder alerts can be edited.",
+    ].includes(error.message)) {
+      return { error: error.message };
+    }
+    console.error("Reorder quantity update failed:", error);
+    return { error: "Could not update this reorder quantity. Please try again." };
   }
   revalidateInventory();
   return { success: true };

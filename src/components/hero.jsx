@@ -26,7 +26,7 @@ export default function Hero() {
         <div id="shop" className="w-full max-w-4xl">
           <div className="mx-auto mb-8 inline-flex items-center gap-3 rounded-full border border-white/10 bg-[#17151d]/80 p-1.5 pr-4 text-sm font-semibold text-white/65 backdrop-blur-sm">
             <span className="rounded-full bg-amber-300 px-4 py-1.5 text-xs font-bold uppercase text-[#17151d]">GPP</span>
-            <span>Inventory management</span>
+            <span>Inventory Management</span>
           </div>
           <h1 className="text-balance text-4xl font-bold leading-[1.08] sm:text-6xl lg:text-7xl">
             GPP Power Gadgetshop Inventory System

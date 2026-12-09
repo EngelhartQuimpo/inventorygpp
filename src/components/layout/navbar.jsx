@@ -7,7 +7,6 @@ function Navbar() {
                 <img src="/gpp.png" alt="" className="size-9 shrink-0 object-contain" />
                 <span className="truncate text-sm font-semibold text-white sm:text-base">GPP Power Gadgetshop</span>
             </Link>
-
             <div className="ml-3 flex shrink-0 items-center gap-3 sm:gap-7">
                 <Link href="/login" className="inline-flex h-10 items-center justify-center rounded-xl bg-white px-5 text-sm font-semibold text-[#15131a] transition-colors hover:bg-white/90">
                     Sign In

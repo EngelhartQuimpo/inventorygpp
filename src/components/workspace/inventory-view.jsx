@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Download, Package, Pencil, Plus, Trash2 } from "lucide-react";
+import { Download, Package, Pencil, Plus, Trash2 } from "lucide-react";
 import { peso } from "../../lib/inventory/demo-data";
 import { deleteProduct } from "../../lib/inventory/actions";
 import { Dialog, PageHeader, SearchField, SelectField } from "./shared";
@@ -103,12 +103,21 @@ export default function InventoryView({ products, role = "staff", title = "Inven
           <tbody>
             {filtered.map((variant) => {
               const low = variant.status === "ACTIVE" && variant.quantity <= variant.minStock;
+              const critical = variant.status === "ACTIVE" && variant.quantity === 0;
               const medium = variant.quantity < variant.maxStock / 2;
               const ratio = Math.max(5, Math.min(100, variant.quantity / Math.max(1, variant.maxStock) * 100));
+              const productDotClass = critical
+                ? "product-dot product-dot-critical"
+                : low
+                  ? "product-dot product-dot-low"
+                  : variant.status === "ARCHIVED" ? "product-dot product-dot-archived" : "product-dot";
+              const stockLabel = variant.status === "ARCHIVED"
+                ? "Archived"
+                : critical ? "Critical" : low ? "Below Min" : medium ? "Medium" : "Active";
               return (
                 <tr key={variant.id}>
                   <td><div className="product-cell">
-                    {low ? <AlertTriangle size={14} className="low-icon" /> : <span className="product-dot" />}
+                    <span className={productDotClass} aria-hidden="true" />
                     <div><strong>{variant.name}</strong><span>{[variant.storage, variant.color].filter(Boolean).join(" · ") || variant.brand}</span></div>
                   </div></td>
                   <td className="mono-cell">{variant.sku}</td>
@@ -117,7 +126,7 @@ export default function InventoryView({ products, role = "staff", title = "Inven
                   <td className="price-cell">{peso(variant.price)}</td>
                   <td><div className="stock-cell"><span className={low ? "text-red" : "text-green"}>{variant.quantity} units</span><i><b className={low ? "stock-low" : "stock-ok"} style={{ width: `${ratio}%` }} /></i></div></td>
                   <td>{variant.minStock} — {variant.maxStock}</td>
-                  <td><span className={`status-pill ${variant.status === "ARCHIVED" ? "status-neutral" : low ? "status-warning" : medium ? "status-warning" : "status-good"}`}>{variant.status === "ARCHIVED" ? "Archived" : low ? "Below Min" : medium ? "Medium" : "Active"}</span></td>
+                  <td><span className={`status-pill ${variant.status === "ARCHIVED" ? "status-neutral" : critical ? "status-danger" : low || medium ? "status-warning" : "status-good"}`}>{stockLabel}</span></td>
                   {canManage ? <td><div className="row-actions">
                     <Link href={`/products/new?edit=${variant.productId}`} className="icon-button" aria-label={`Edit ${variant.name}`} title="Edit product"><Pencil size={15} /></Link>
                     <button className="icon-button" type="button" aria-label={`Delete ${variant.name}`} title="Delete product" onClick={() => { setDeleteError(""); setProductToDelete(variant); }}><Trash2 size={15} /></button>

@@ -134,7 +134,7 @@ export async function getInventoryData() {
             status: "PENDING",
           },
         });
-      } else {
+      } else if (existing.status === "RECEIVED") {
         await prisma.reorderAlert.update({
           where: { variantId: variant.id },
           data: {
