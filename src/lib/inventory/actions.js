@@ -121,6 +121,49 @@ function movementData(product, variant, fields = {}) {
   };
 }
 
+function variantSummary(variant) {
+  return [
+    `SKU ${variant.sku}`,
+    variant.modelCode ? `model ${variant.modelCode}` : null,
+    variant.storage ? `storage ${variant.storage}` : null,
+    variant.color ? `color ${variant.color}` : null,
+    `price ${variant.price}`,
+    `cost ${variant.costPrice}`,
+    `stock ${variant.quantity}`,
+    `min ${variant.minStock}`,
+    `max ${variant.maxStock}`,
+  ].filter(Boolean).join("; ");
+}
+
+async function syncReorderAlert(transaction, variant) {
+  if (variant.quantity <= variant.minStock) {
+    const existing = await transaction.reorderAlert.findUnique({
+      where: { variantId: variant.id },
+    });
+    if (!existing) {
+      await transaction.reorderAlert.create({
+        data: {
+          variantId: variant.id,
+          quantity: Math.max(0, variant.maxStock - variant.quantity),
+          status: "PENDING",
+        },
+      });
+    } else {
+      await transaction.reorderAlert.update({
+        where: { variantId: variant.id },
+        data: {
+          quantity: Math.max(0, variant.maxStock - variant.quantity),
+          status: existing.status === "RECEIVED" ? "PENDING" : existing.status,
+        },
+      });
+    }
+  } else {
+    await transaction.reorderAlert.deleteMany({
+      where: { variantId: variant.id, status: { in: ["PENDING", "ORDERED"] } },
+    });
+  }
+}
+
 function revalidateInventory() {
   for (const path of [
     "/inventory",
@@ -131,6 +174,7 @@ function revalidateInventory() {
     "/stock-movements",
     "/reorder-alerts",
   ]) revalidatePath(path);
+  revalidatePath("/", "layout");
 }
 
 export async function createProduct(_previousState, formData) {
@@ -147,6 +191,7 @@ export async function createProduct(_previousState, formData) {
     await prisma.$transaction(async (transaction) => {
       const category = await transaction.category.findFirst({
         where: { id: parsed.data.categoryId, productTypeId: parsed.data.productTypeId },
+        include: { productType: true },
       });
       if (!category) throw new Error("Choose a category belonging to the selected product type.");
       const product = await transaction.product.create({
@@ -160,6 +205,7 @@ export async function createProduct(_previousState, formData) {
         },
         include: { category: true },
       });
+      const createdVariants = [];
       for (const input of parsed.data.variants) {
         const variant = await transaction.productVariant.create({
           data: {
@@ -175,6 +221,7 @@ export async function createProduct(_previousState, formData) {
             maxStock: input.maxStock,
           },
         });
+        createdVariants.push(variant);
         if (variant.quantity > 0) {
           await transaction.stockMovement.create({
             data: movementData(product, variant, {
@@ -187,7 +234,18 @@ export async function createProduct(_previousState, formData) {
             }),
           });
         }
+        await syncReorderAlert(transaction, variant);
       }
+      await transaction.stockMovement.create({
+        data: movementData(product, createdVariants[0], {
+          actorName,
+          actorRole: role,
+          type: "ADJUSTMENT",
+          quantity: 0,
+          reference: "product-add",
+          note: `Added product: ${parsed.data.name}; brand ${parsed.data.brand}; category ${product.category.name}; variations: ${createdVariants.map(variantSummary).join(" | ")}`,
+        }),
+      });
     });
   } catch (error) {
     if (error?.code === "P2002") return { error: "That SKU is already assigned to another variant." };
@@ -216,17 +274,21 @@ export async function updateProduct(_previousState, formData) {
     await prisma.$transaction(async (transaction) => {
       const existing = await transaction.product.findUnique({
         where: { id: productId },
-        include: { category: true, variants: true },
+        include: { category: true, productType: true, variants: true },
       });
       if (!existing) throw new Error("Product not found.");
       const category = await transaction.category.findFirst({
         where: { id: parsed.data.categoryId, productTypeId: parsed.data.productTypeId },
+        include: { productType: true },
       });
       if (!category) throw new Error("Choose a category belonging to the selected product type.");
       const productChanges = [
         ["name", existing.name, parsed.data.name],
         ["brand", existing.brand, parsed.data.brand],
+        ["product type", existing.productType.name, category.productType?.name ?? existing.productType.name],
         ["category", existing.category.name, category.name],
+        ["description", existing.description ?? "(none)", parsed.data.description || "(none)"],
+        ["image", existing.imageUrl ?? "(none)", parsed.data.imageUrl || "(none)"],
       ].filter(([, previous, next]) => previous !== next);
 
       const existingById = new Map(existing.variants.map((variant) => [variant.id, variant]));
@@ -273,6 +335,7 @@ export async function updateProduct(_previousState, formData) {
         include: { category: true },
       });
 
+      let editMovementVariant = null;
       for (const input of parsed.data.variants) {
         const data = {
           sku: input.sku,
@@ -289,18 +352,17 @@ export async function updateProduct(_previousState, formData) {
           const variant = await transaction.productVariant.create({
             data: { ...data, productId, status: "ACTIVE" },
           });
-          if (variant.quantity > 0) {
-            await transaction.stockMovement.create({
-              data: movementData(product, variant, {
-                actorName,
-                actorRole: role,
-                type: "RESTOCK",
-                quantity: variant.quantity,
-                reference: "initial-stock",
-                note: "Opening stock",
-              }),
-            });
-          }
+          await transaction.stockMovement.create({
+            data: movementData(product, variant, {
+              actorName,
+              actorRole: role,
+              type: "ADJUSTMENT",
+              quantity: variant.quantity,
+              reference: "variation-add",
+              note: `Added variation: ${variantSummary(variant)}`,
+            }),
+          });
+          await syncReorderAlert(transaction, variant);
           continue;
         }
         const previous = existingById.get(input.id);
@@ -308,8 +370,25 @@ export async function updateProduct(_previousState, formData) {
           where: { id: input.id },
           data: { ...data, status: input.status ?? previous.status },
         });
+        editMovementVariant ||= variant;
         const quantityChange = variant.quantity - previous.quantity;
-        if (quantityChange !== 0) {
+        const variantChanges = [
+          ["SKU", previous.sku, variant.sku],
+          ["model code", previous.modelCode ?? "(none)", variant.modelCode ?? "(none)"],
+          ["storage", previous.storage ?? "(none)", variant.storage ?? "(none)"],
+          ["color", previous.color ?? "(none)", variant.color ?? "(none)"],
+          ["price", Number(previous.price), Number(variant.price)],
+          ["cost price", Number(previous.costPrice), Number(variant.costPrice)],
+          ["minimum stock", previous.minStock, variant.minStock],
+          ["maximum stock", previous.maxStock, variant.maxStock],
+          ["status", previous.status, variant.status],
+        ].filter(([, before, after]) => before !== after);
+        await syncReorderAlert(transaction, variant);
+        if (quantityChange !== 0 || variantChanges.length > 0) {
+          const details = [
+            quantityChange !== 0 ? `stock ${previous.quantity} -> ${variant.quantity}` : null,
+            ...variantChanges.map(([field, before, after]) => `${field}: ${before} -> ${after}`),
+          ].filter(Boolean).join("; ");
           await transaction.stockMovement.create({
             data: movementData(product, variant, {
               actorName,
@@ -317,22 +396,22 @@ export async function updateProduct(_previousState, formData) {
               type: "ADJUSTMENT",
               quantity: quantityChange,
               reference: "variant-edit",
-              note: "Stock changed while editing variation",
+              note: `Updated variation: ${details}`,
             }),
           });
         }
-        if (productChanges.length > 0) {
-          await transaction.stockMovement.create({
-            data: movementData(product, variant, {
-              actorName,
-              actorRole: role,
-              type: "ADJUSTMENT",
-              quantity: 0,
-              reference: "product-edit",
-              note: `Updated ${productChanges.map(([field, previous, next]) => `${field}: ${previous} → ${next}`).join("; ")}`,
-            }),
-          });
-        }
+      }
+      if (productChanges.length > 0 && editMovementVariant) {
+        await transaction.stockMovement.create({
+          data: movementData(product, editMovementVariant, {
+            actorName,
+            actorRole: role,
+            type: "ADJUSTMENT",
+            quantity: 0,
+            reference: "product-edit",
+            note: `Updated product: ${productChanges.map(([field, previous, next]) => `${field}: ${previous} -> ${next}`).join("; ")}`,
+          }),
+        });
       }
     });
   } catch (error) {
@@ -442,13 +521,7 @@ export async function recordSale(_previousState, formData) {
           reference,
         }),
       });
-      if (updated.quantity <= updated.minStock) {
-        await transaction.reorderAlert.upsert({
-          where: { variantId },
-          create: { variantId, quantity: Math.max(0, updated.maxStock - updated.quantity) },
-          update: { quantity: Math.max(0, updated.maxStock - updated.quantity), status: "PENDING" },
-        });
-      }
+      await syncReorderAlert(transaction, updated);
     });
   } catch (error) {
     if (error instanceof Error && ["Choose an active variation.", "Not enough stock available.", "Variation not found."].includes(error.message)) {

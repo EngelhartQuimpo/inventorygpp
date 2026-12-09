@@ -21,7 +21,7 @@ const mainLinks = [
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
-export default function WorkspaceShell({ children, user, authConfigured }) {
+export default function WorkspaceShell({ children, user, authConfigured, reorderCount = 0 }) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -38,7 +38,7 @@ export default function WorkspaceShell({ children, user, authConfigured }) {
       <aside className={`workspace-sidebar ${collapsed ? "is-collapsed" : ""} ${mobileOpen ? "is-mobile-open" : ""}`}>
         <Link className="workspace-brand" href={homeHref} onClick={() => setMobileOpen(false)}>
           <img src="/gpp.png" alt="" />
-          <span>GP Powers Gadgetshop</span>
+          <span>GPP Power Gadgetshop</span>
           {mobileOpen ? <button type="button" className="sidebar-close" aria-label="Close navigation" onClick={(event) => { event.preventDefault(); setMobileOpen(false); }}><X size={17} /></button> : null}
         </Link>
         <nav className="workspace-nav" aria-label="Inventory navigation">
@@ -48,6 +48,9 @@ export default function WorkspaceShell({ children, user, authConfigured }) {
               <Link key={href} href={href} title={collapsed ? label : undefined} aria-current={active ? "page" : undefined} className={`workspace-nav-link ${active ? "is-active" : ""}`} onClick={() => setMobileOpen(false)}>
                 <Icon size={17} strokeWidth={1.7} />
                 <span>{label}</span>
+                {href === "/reorder-alerts" && reorderCount > 0
+                  ? <b className="sidebar-notification" aria-label={`${reorderCount} pending reorder alerts`}>{reorderCount > 99 ? "99+" : reorderCount}</b>
+                  : null}
               </Link>
             );
           })}
