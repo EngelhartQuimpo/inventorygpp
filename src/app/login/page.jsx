@@ -91,7 +91,7 @@ function LoginContent({ app, configured }) {
   return (
     <main className="login-page">
       <div className="login-backdrop" aria-hidden="true" />
-      <Link href="/" className="login-back-link"><ArrowLeft size={16} /> Back to GPP Powers Gadgetshop</Link>
+      <Link href="/" className="login-back-link"><ArrowLeft size={16} /> Back to GPP Power Gadgetshop</Link>
       <section className="login-panel">
         <img src="/gpp.png" alt="GPP Powers Gadgetshop" className="login-logo" />
         <p className="login-eyebrow">TEAM ACCESS</p>
@@ -107,7 +107,7 @@ function LoginContent({ app, configured }) {
         {error ? <p className="form-error" role="alert">{error}</p> : null}
         <form className="login-form" onSubmit={handleSubmit}>
           <label htmlFor="email">Work email</label>
-          <input id="email" name="email" type="email" autoComplete="username" placeholder="name@gppowers.com" required disabled={!configured || pending} />
+          <input id="email" name="email" type="email" autoComplete="username" placeholder="name@gpppower.com" required disabled={!configured || pending} />
           <div className="login-password-label">
             <label htmlFor="password">Password</label>
             {configured ? <button type="button" onClick={handlePasswordReset} disabled={resetPending}>{resetPending ? "Sending..." : "Forgot password?"}</button> : <span>Forgot password?</span>}
@@ -125,7 +125,7 @@ function LoginContent({ app, configured }) {
         {resetMessage ? <p className="reset-message"><MailCheck size={14} /> {resetMessage}</p> : null}
         <p className="login-footnote">Need access? Ask your system administrator to create your employee account.</p>
       </section>
-      <span className="login-caption">GPP POWERS GADGETSHOP <span>·</span> INVENTORY SYSTEM</span>
+      <span className="login-caption">GPP POWER GADGETSHOP <span>·</span> INVENTORY SYSTEM</span>
     </main>
   );
 }
