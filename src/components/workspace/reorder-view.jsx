@@ -89,6 +89,7 @@ export default function ReorderView({ reorders, role = "staff" }) {
                 : item.product.quantity <= item.product.minStock / 2 ? "High" : "Normal";
               const variantDetails = [item.product.storage, item.product.color].filter(Boolean).join(" · ");
               const isEditing = editingId === item.id;
+              const quantityFormId = `reorder-quantity-${item.id}`;
               const estimateQuantity = isEditing
                 && Number.isSafeInteger(Number(quantityDraft))
                 && Number(quantityDraft) > 0
@@ -106,7 +107,7 @@ export default function ReorderView({ reorders, role = "staff" }) {
                   <td>{item.product.minStock} / {item.product.maxStock}</td>
                   <td>
                     {isEditing ? (
-                      <form className="reorder-quantity-form" onSubmit={(event) => saveQuantity(event, item.id)}>
+                      <form id={quantityFormId} className="reorder-quantity-form" onSubmit={(event) => saveQuantity(event, item.id)}>
                         <input
                           aria-label={`Reorder quantity for ${item.product.name}`}
                           name="quantity"
@@ -119,19 +120,6 @@ export default function ReorderView({ reorders, role = "staff" }) {
                           onChange={(event) => setQuantityDraft(event.target.value)}
                           disabled={pending}
                         />
-                        <button className="icon-button action-green" type="submit" title="Save quantity" aria-label="Save quantity" disabled={pending}>
-                          <Check size={16} />
-                        </button>
-                        <button
-                          className="icon-button"
-                          type="button"
-                          title="Cancel editing"
-                          aria-label="Cancel editing"
-                          disabled={pending}
-                          onClick={() => setEditingId(null)}
-                        >
-                          <X size={15} />
-                        </button>
                       </form>
                     ) : (
                       <strong>{item.quantity}</strong>
@@ -148,6 +136,34 @@ export default function ReorderView({ reorders, role = "staff" }) {
                   {canManage ? (
                     <td>
                       <div className="row-actions">
+                        {item.status === "PENDING" && isEditing ? (
+                          <>
+                            <button
+                              className="icon-button action-green"
+                              type="submit"
+                              form={quantityFormId}
+                              title="Confirm reorder quantity"
+                              aria-label="Confirm reorder quantity"
+                              disabled={pending}
+                            >
+                              <Check size={16} />
+                            </button>
+                            <button
+                              className="icon-button"
+                              type="button"
+                              title="Cancel editing"
+                              aria-label="Cancel editing"
+                              disabled={pending}
+                              onClick={() => {
+                                setEditingId(null);
+                                setQuantityDraft("");
+                                setError("");
+                              }}
+                            >
+                              <X size={15} />
+                            </button>
+                          </>
+                        ) : null}
                         {item.status === "PENDING" && !isEditing ? (
                           <>
                             <button
