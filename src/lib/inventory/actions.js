@@ -673,3 +673,31 @@ export async function updateEmployee(formData) {
   revalidatePath("/users");
   return { success: true };
 }
+
+export async function resetEmployeePassword(formData) {
+  await requireAdminUser();
+  if (!hexclaveServerApp) return { error: "Configure Hexclave before managing accounts." };
+
+  const parsed = z.object({
+    userId: plainText(128, 1),
+    password: z.string().min(8).max(256),
+  }).safeParse(formObject(formData, ["userId", "password"]));
+  if (!parsed.success) return { error: "Enter a password of at least 8 characters." };
+
+  const target = await hexclaveServerApp.getUser(parsed.data.userId);
+  if (!target) return { error: "Employee account not found." };
+  if (!["staff", "manager"].includes(target.serverMetadata?.role)) {
+    return { error: "Only staff and manager passwords can be reset here." };
+  }
+
+  try {
+    const passwordResult = await target.setPassword({ password: parsed.data.password });
+    if (passwordResult) return { error: "The new password does not meet the authentication requirements." };
+  } catch (error) {
+    console.error("Employee password reset failed:", error);
+    return { error: "Could not reset this employee's password." };
+  }
+
+  revalidatePath("/users");
+  return { success: true };
+}

@@ -1,14 +1,15 @@
 import Link from 'next/link'
+import { LogIn } from 'lucide-react'
 
 function Navbar() {
   return (
-        <nav aria-label="Main navigation" className="mx-auto flex w-[min(100%,780px)] items-center justify-between rounded-[18px] border border-white/10 bg-[#191720]/85 p-2 pl-3 shadow-lg shadow-black/10 backdrop-blur-md sm:pl-4">
-            <Link href="#home" className="flex min-w-0 items-center gap-2.5">
-                <img src="/gpp.png" alt="" className="size-9 shrink-0 object-contain" />
-                <span className="truncate text-sm font-semibold text-white sm:text-base">GPP Power Gadgetshop</span>
+        <nav aria-label="Main navigation" className="home-navbar mx-auto flex w-full items-center justify-between px-0 py-1">
+            <Link href="#home" className="home-brand flex min-w-0 items-center">
+                <span aria-label="GPP" className="home-brand-name">GPP</span>
             </Link>
-            <div className="ml-3 flex shrink-0 items-center gap-3 sm:gap-7">
-                <Link href="/login" className="inline-flex h-10 items-center justify-center rounded-xl bg-white px-5 text-sm font-semibold text-[#15131a] transition-colors hover:bg-white/90">
+            <div className="ml-3 flex shrink-0 items-center">
+                <Link href="/login" className="home-sign-in inline-flex h-10 items-center justify-center gap-2 rounded-full px-5 text-sm font-semibold transition-colors">
+                    <LogIn size={16} aria-hidden="true" />
                     Sign In
                 </Link>
             </div>

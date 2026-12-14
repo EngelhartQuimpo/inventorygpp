@@ -64,7 +64,7 @@ Create an UploadThing app and copy its token into `UPLOADTHING_TOKEN` in `.env` 
 
 ## Employee access levels
 
-- **System admin:** Dashboard, all inventory and reporting pages, and User Management. Can create employee accounts and change roles/status.
+- **System admin:** Dashboard, all inventory and reporting pages, and User Management. Can create employee accounts, change roles/status, and reset staff or manager passwords.
 - **Manager:** Dashboard and all inventory, sales, stock, reorder, and report pages. Can manage products and stock; cannot manage employee accounts.
 - **Staff:** Dashboard operational metrics, read-only inventory, sales creation, stock movements, reorder alerts, and settings. Cannot manage products, make stock adjustments, view reports, or manage employee accounts.
 

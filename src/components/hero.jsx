@@ -1,46 +1,54 @@
 'use client'
 
-import DotField from './DotField'
 import Navbar from './layout/navbar'
+
+const phoneBrands = [
+  { name: 'iPhone', className: 'brand-iphone' },
+  { name: 'Xiaomi', className: 'brand-xiaomi' },
+  { name: 'TECNO', className: 'brand-tecno' },
+  { name: 'Samsung', className: 'brand-samsung' },
+  { name: 'Lenovo', className: 'brand-lenovo' },
+]
 
 export default function Hero() {
   return (
-    <main id="home" className="relative isolate flex min-h-svh flex-col overflow-hidden bg-[#100e16] text-white">
-      <div className="pointer-events-none absolute inset-0 z-0">
-        <DotField
-          dotRadius={3}
-          dotSpacing={22}
-          cursorRadius={360}
-          bulgeStrength={34}
-          gradientFrom="rgba(245, 198, 74, 0.88)"
-          gradientTo="rgba(184, 134, 11, 0.78)"
-          glowColor="#5c4416"
-        />
-      </div>
+    <main id="home" className="home-hero relative isolate flex min-h-svh flex-col overflow-hidden">
+      <div className="hero-space-glow" aria-hidden="true" />
+      <div className="hero-planet" aria-hidden="true" />
+      <div className="hero-stars" aria-hidden="true" />
 
-      <div className="relative z-10 w-full px-4 pt-6 sm:px-8 sm:pt-8">
+      <div className="relative z-10 w-full px-5 pt-5 sm:px-8 sm:pt-6">
         <Navbar />
       </div>
 
       <section className="relative z-10 flex flex-1 items-center justify-center px-5 py-20 text-center sm:px-8">
-        <div id="shop" className="w-full max-w-4xl">
-          <div className="mx-auto mb-8 inline-flex items-center gap-3 rounded-full border border-white/10 bg-[#17151d]/80 p-1.5 pr-4 text-sm font-semibold text-white/65 backdrop-blur-sm">
-            <span className="rounded-full bg-amber-300 px-4 py-1.5 text-xs font-bold uppercase text-[#17151d]">GPP</span>
-            <span>Inventory Management</span>
-          </div>
-          <h1 className="text-balance text-4xl font-bold leading-[1.08] sm:text-6xl lg:text-7xl">
-            GPP Power Gadgetshop Inventory System
+        <div id="shop" className="w-full max-w-6xl">
+          <img src="/gpp.png" alt="GPP Power Gadgetshop" className="home-title-logo mx-auto mb-5" />
+          <h1 className="text-balance font-serif text-4xl font-normal leading-[1.08] tracking-tight sm:text-6xl lg:text-7xl">
+            GPP Power Gadgetshop
+            <br />
+            Inventory System
           </h1>
-          <p id="about" className="mx-auto mt-5 max-w-xl text-pretty text-base leading-7 text-white/60 sm:text-lg">
+          <p id="about" className="home-description mx-auto mt-5 max-w-xl text-pretty text-base leading-7 sm:text-lg">
             This website is dedicated solely to managing GPP Power Gadgetshop inventory.
           </p>
-          <div className="mt-10 flex flex-wrap items-center justify-center gap-3">
-            <a href="/login" className="inline-flex h-14 items-center justify-center rounded-2xl bg-amber-300 px-7 text-base font-semibold text-[#15131a] transition-colors hover:bg-amber-200">
-              Manage inventory
-            </a>
-            <a href="#about" className="inline-flex h-14 items-center justify-center rounded-2xl border border-white/10 bg-[#191720]/85 px-7 text-base font-semibold text-white/70 transition-colors hover:text-white">
-              About the system
-            </a>
+          <figure className="home-dashboard-preview mx-auto mt-8">
+            <img
+              src="/gpp-dashboard-preview.png"
+              alt="GPP inventory system dashboard preview"
+              className="h-auto w-full"
+            />
+          </figure>
+        </div>
+      </section>
+
+      <section className="phone-brand-strip relative z-10" aria-label="Supported phone brands">
+        <p>Trusted phone brands in the GPP inventory</p>
+        <div className="phone-brand-viewport">
+          <div className="phone-brand-track">
+            {[...phoneBrands, ...phoneBrands].map((brand, index) => (
+              <span key={`${brand.name}-${index}`} className={brand.className}>{brand.name}</span>
+            ))}
           </div>
         </div>
       </section>
