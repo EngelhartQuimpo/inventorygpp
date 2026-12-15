@@ -674,6 +674,38 @@ export async function updateEmployee(formData) {
   return { success: true };
 }
 
+export async function deleteEmployee(formData) {
+  const admin = await requireAdminUser();
+  if (!hexclaveServerApp) return { error: "Configure Hexclave before managing accounts." };
+
+  const parsed = z.object({
+    userId: plainText(128, 1),
+  }).safeParse(formObject(formData, ["userId"]));
+  if (!parsed.success) return { error: "Invalid account." };
+
+  const { userId } = parsed.data;
+  if (userId === admin.id) return { error: "You cannot delete your own administrator account." };
+
+  const target = await hexclaveServerApp.getUser(userId);
+  if (!target) return { error: "Employee account not found." };
+
+  if (target.serverMetadata?.role === "admin" && target.serverMetadata?.status !== "inactive") {
+    const users = await hexclaveServerApp.listUsers({ limit: 1000 });
+    const otherActiveAdmins = users.filter((user) => user.id !== userId && user.serverMetadata?.role === "admin" && user.serverMetadata?.status !== "inactive");
+    if (otherActiveAdmins.length === 0) return { error: "At least one active administrator account must remain." };
+  }
+
+  try {
+    await target.delete();
+  } catch (error) {
+    console.error("Employee deletion failed:", error);
+    return { error: "Could not delete this employee account. Please try again." };
+  }
+
+  revalidatePath("/users");
+  return { success: true };
+}
+
 export async function resetEmployeePassword(formData) {
   await requireAdminUser();
   if (!hexclaveServerApp) return { error: "Configure Hexclave before managing accounts." };
