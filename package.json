@@ -13,6 +13,7 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:studio": "prisma studio",
+    "test:inventory": "node --experimental-default-type=module --test tests/inventory/*.test.mjs",
     "admin:bootstrap": "hexclave dev --config-file ./hexclave.config.ts -- node scripts/bootstrap-admin.mjs",
     "admin:bootstrap:cloud": "node scripts/bootstrap-admin.mjs"
   },

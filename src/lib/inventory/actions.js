@@ -5,6 +5,8 @@ import { forbidden } from "next/navigation";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { hexclaveServerApp, requireActiveUser, requireAdminUser } from "../auth/server";
+import { syncReorderAlert } from "./min-max.mjs";
+import { adjustMonthlyMinMax } from "./monthly-adjustment";
 
 const plainText = (maxLength, minLength = 0) => z.string()
   .trim()
@@ -140,35 +142,6 @@ function variantSummary(variant) {
   ].filter(Boolean).join("; ");
 }
 
-async function syncReorderAlert(transaction, variant) {
-  if (variant.quantity <= variant.minStock) {
-    const existing = await transaction.reorderAlert.findUnique({
-      where: { variantId: variant.id },
-    });
-    if (!existing) {
-      await transaction.reorderAlert.create({
-        data: {
-          variantId: variant.id,
-          quantity: Math.max(0, variant.maxStock - variant.quantity),
-          status: "PENDING",
-        },
-      });
-    } else if (existing.status === "RECEIVED") {
-      await transaction.reorderAlert.update({
-        where: { variantId: variant.id },
-        data: {
-          quantity: Math.max(0, variant.maxStock - variant.quantity),
-          status: existing.status === "RECEIVED" ? "PENDING" : existing.status,
-        },
-      });
-    }
-  } else {
-    await transaction.reorderAlert.deleteMany({
-      where: { variantId: variant.id, status: { in: ["PENDING", "ORDERED"] } },
-    });
-  }
-}
-
 function revalidateInventory() {
   for (const path of [
     "/inventory",
@@ -180,6 +153,26 @@ function revalidateInventory() {
     "/reorder-alerts",
   ]) revalidatePath(path);
   revalidatePath("/", "layout");
+}
+
+export async function recalculateMinMaxThresholds(_previousState) {
+  await requireManager();
+  if (!process.env.DATABASE_URL) {
+    return { error: "Connect Neon before recalculating inventory thresholds." };
+  }
+
+  try {
+    const result = await adjustMonthlyMinMax({ includeCurrentMonth: true });
+    revalidateInventory();
+    return {
+      success: true,
+      message: `${result.adjusted} variant${result.adjusted === 1 ? "" : "s"} adjusted for ${result.period}.`,
+      ...result,
+    };
+  } catch (error) {
+    console.error("Manual Min-Max recalculation failed:", error);
+    return { error: "Could not recalculate thresholds. Please try again." };
+  }
 }
 
 export async function createProduct(_previousState, formData) {

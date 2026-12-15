@@ -58,6 +58,13 @@ In the Vercel project, open **Settings → Environment Variables** and add `DATA
 
 Before deploying, run `npm run db:deploy` from this project with `DATABASE_URL_UNPOOLED` in `.env` set to the direct connection string for the same Neon database. This applies the checked-in migrations without resetting existing data. Then redeploy the Vercel project so its server functions receive `DATABASE_URL`. The product form remains disabled until that variable is available in the deployed environment.
 
+Add a long random `CRON_SECRET` to the production environment. The checked-in
+`vercel.json` schedules `GET /api/inventory/adjust-min-max` at 00:00 UTC on the
+first day of every month. Vercel supplies the secret as a bearer token. If the
+project is deployed outside Vercel, configure an external scheduler to call the
+same endpoint with `Authorization: Bearer <CRON_SECRET>` at the same cadence.
+The endpoint returns `401` when the secret is missing or incorrect.
+
 ## UploadThing
 
 Create an UploadThing app and copy its token into `UPLOADTHING_TOKEN` in `.env` for local development or into the deployment environment. Restart the development server after changing `.env`. The app exposes an authenticated endpoint at `/api/uploadthing` for one product image up to 4 MB. In **Products → Add Product** (or when editing a product), upload the image and then save the form; the uploaded image URL is stored with the product. The Settings page reports whether the token is configured; it does not verify the token against UploadThing.

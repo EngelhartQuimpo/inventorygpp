@@ -22,3 +22,4 @@ Follow [SETUP.md](SETUP.md) to create a Neon database, apply Prisma migrations, 
 - `src/lib/auth/` contains server-side authentication and authorization.
 - `src/lib/inventory/` contains inventory queries, demo data, validation, and mutations.
 - `prisma/` contains the PostgreSQL schema and migrations.
+- Monthly Min-Max thresholds are recalculated from the prior three complete months of sales; see [the algorithm documentation](docs/min-max-inventory-algorithm.md).

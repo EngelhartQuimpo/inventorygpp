@@ -163,14 +163,15 @@ status: "PENDING",
 
 This marks the alert as pending and ready to be processed.
 
-### 2.3 Reopen a received alert
+### 2.3 Update or reopen an alert
 
 ```js
 } else if (existing.status === "RECEIVED") {
 ```
 
-This branch runs when an alert already exists but has already been received.
-The system treats this as a new replenishment cycle.
+This branch runs when an alert already exists and is either `PENDING` or
+`RECEIVED`. The system refreshes the reorder quantity for a pending alert and
+treats a received alert as a new replenishment cycle.
 
 ```js
 await transaction.reorderAlert.update({
@@ -195,13 +196,6 @@ quantity: Math.max(0, variant.maxStock - variant.quantity),
 ```
 
 This recalculates how many units should be reordered.
-
-```js
-status: existing.status === "RECEIVED" ? "PENDING" : existing.status,
-```
-
-Because this branch only runs when the status is `RECEIVED`, this expression
-changes the status to `PENDING`. It could be simplified to:
 
 ```js
 status: "PENDING",
@@ -276,7 +270,8 @@ is `false`, so the system deletes any pending or ordered alert for that variant.
 
 ## 4. When the algorithm runs
 
-The `syncReorderAlert()` function is called in three main situations.
+The `syncReorderAlert()` function is called in three main inventory
+situations.
 
 ### 4.1 When a product is created
 
@@ -311,6 +306,42 @@ await syncReorderAlert(transaction, updated);
 The sale decreases the stock, and `updated` contains the variant's new quantity.
 The algorithm then checks whether the sale caused the stock to reach or fall
 below the minimum level.
+
+### 4.4 On the first day of every month
+
+The protected `/api/inventory/adjust-min-max` endpoint runs automatically at
+00:00 UTC on the first day of each month when the project is deployed on
+Vercel. The endpoint uses the three preceding complete calendar months as its
+demand history.
+
+For each active variant, the scheduled job totals sold units in that period and
+calculates:
+
+```text
+Average monthly demand = total sales / 3
+Minimum stock           = ceil(average monthly demand x 1.2)
+Maximum stock           = minimum stock + ceil(average monthly demand)
+```
+
+For example, if a variant sold 90 units across the three-month window:
+
+```text
+Average monthly demand = 90 / 3 = 30
+Minimum stock           = ceil(30 x 1.2) = 36
+Maximum stock           = 36 + ceil(30) = 66
+```
+
+Variants with no sales during the window are not changed. This prevents a
+product with no demand history from receiving an unsafe near-zero maximum.
+The job records each calculated threshold in
+`MinMaxThresholdAdjustment`, including the previous limits and average demand.
+The unique variant-and-period key makes a repeated run for the same month
+idempotent.
+
+The **Recalculate Thresholds Now** button uses the latest three months
+including the current month so a presentation or newly recorded sales can be
+tested immediately. Manual records use a `-manual` period key and do not
+prevent the scheduled completed-month run from recording its own result.
 
 ## 5. Receiving a reorder
 
@@ -350,9 +381,9 @@ existing `RECEIVED` alert and changes it back to `PENDING`.
    b. If no alert exists:
       - Calculate maximum stock - current quantity.
       - Create a PENDING alert.
-   c. If the existing alert is RECEIVED:
+   c. If the existing alert is PENDING or RECEIVED:
       - Recalculate the quantity.
-      - Change the alert back to PENDING.
+      - Keep it PENDING (or reopen it from RECEIVED).
 5. If current quantity > minimum stock:
    - Delete PENDING and ORDERED alerts.
 6. If the reorder is received:
@@ -360,34 +391,9 @@ existing `RECEIVED` alert and changes it back to `PENDING`.
    - Mark the alert as RECEIVED.
 ```
 
-## 7. Important limitation
+## 7. Updating existing alerts
 
-The current implementation does not update an existing `PENDING` alert when the
-stock changes while it remains below the minimum level.
-
-For example:
-
-```text
-Current quantity = 5
-Minimum stock    = 10
-Maximum stock    = 50
-Reorder quantity = 45
-```
-
-If another sale reduces the stock from 5 to 3, the algorithm still sees the
-stock as below the minimum. However, the existing alert remains `PENDING`, and
-the code does not update its quantity from 45 to 47.
-
-To make the algorithm fully dynamic, the `PENDING` branch should update the
-alert quantity every time the stock changes:
-
-```js
-else if (existing.status === "PENDING") {
-  await transaction.reorderAlert.update({
-    where: { variantId: variant.id },
-    data: {
-      quantity: Math.max(0, variant.maxStock - variant.quantity),
-    },
-  });
-}
-```
+When a variant remains below its minimum, the system updates an existing
+`PENDING` alert with the latest reorder quantity. A `RECEIVED` alert is reopened
+as `PENDING` for the next replenishment cycle. This keeps alert quantities
+current after sales or monthly threshold changes.

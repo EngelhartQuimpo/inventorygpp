@@ -1,4 +1,5 @@
 import "server-only";
+import { syncReorderAlert } from "./min-max.mjs";
 import {
   demoCategories,
   demoMovements,
@@ -124,30 +125,7 @@ export async function getInventoryData() {
     select: { id: true, quantity: true, minStock: true, maxStock: true },
   });
   for (const variant of variantsToSync) {
-    if (variant.quantity <= variant.minStock) {
-      const existing = await prisma.reorderAlert.findUnique({ where: { variantId: variant.id } });
-      if (!existing) {
-        await prisma.reorderAlert.create({
-          data: {
-            variantId: variant.id,
-            quantity: Math.max(0, variant.maxStock - variant.quantity),
-            status: "PENDING",
-          },
-        });
-      } else if (existing.status === "RECEIVED") {
-        await prisma.reorderAlert.update({
-          where: { variantId: variant.id },
-          data: {
-            quantity: Math.max(0, variant.maxStock - variant.quantity),
-            status: existing.status === "RECEIVED" ? "PENDING" : existing.status,
-          },
-        });
-      }
-    } else {
-      await prisma.reorderAlert.deleteMany({
-        where: { variantId: variant.id, status: { in: ["PENDING", "ORDERED"] } },
-      });
-    }
+    await syncReorderAlert(prisma, variant);
   }
   const [products, productTypes, categories, sales, movements, reorders] = await Promise.all([
     prisma.product.findMany({
