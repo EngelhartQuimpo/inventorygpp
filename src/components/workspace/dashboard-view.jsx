@@ -1,13 +1,14 @@
 "use client";
 
+import { useState } from "react";
 import { Activity, AlertTriangle, Boxes, ChartColumn, CircleDollarSign, ShoppingCart } from "lucide-react";
 import Link from "next/link";
 import { formatDate, peso } from "../../lib/inventory/demo-data";
-import { MetricCard, PageHeader } from "./shared";
+import { MetricCard, PageHeader, SelectField } from "./shared";
 
 const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-function getMonthlySales(sales) {
+function getMonthlySales(sales, months) {
   const totals = new Map();
 
   for (const sale of sales) {
@@ -22,7 +23,7 @@ function getMonthlySales(sales) {
   const [year, month] = latestMonth.split("-").map(Number);
   const buckets = [];
 
-  for (let offset = 11; offset >= 0; offset -= 1) {
+  for (let offset = months - 1; offset >= 0; offset -= 1) {
     const date = new Date(Date.UTC(year, month - 1 - offset, 1));
     const key = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
     buckets.push({
@@ -47,6 +48,7 @@ function getChartMaximum(value) {
 }
 
 export default function DashboardView({ data, role = "admin" }) {
+  const [trendMonths, setTrendMonths] = useState(12);
   const { products, sales } = data;
   const baseProducts = data.baseProducts ?? products;
   const revenue = sales.reduce((total, sale) => total + sale.quantity * Number(sale.unitPrice), 0);
@@ -69,7 +71,7 @@ export default function DashboardView({ data, role = "admin" }) {
     groups[key] = (groups[key] || 0) + sale.quantity * Number(sale.unitPrice);
     return groups;
   }, {})).sort((a, b) => b[1] - a[1]).slice(0, 5);
-  const monthlySales = getMonthlySales(sales);
+  const monthlySales = getMonthlySales(sales, trendMonths);
   const chartMaximum = getChartMaximum(Math.max(...monthlySales.map((month) => month.revenue), 0));
   const chartPoints = monthlySales.map((month, index) => ({
     ...month,
@@ -94,12 +96,12 @@ export default function DashboardView({ data, role = "admin" }) {
 
       <div className="dashboard-grid">
         <section className="surface chart-surface">
-          <div className="surface-heading"><div><h2>Sales trend</h2><p>Monthly revenue from recorded sales</p></div><span className="period-label">12-MONTH VIEW</span></div>
+          <div className="surface-heading"><div><h2>Sales trend</h2><p>Monthly revenue from recorded sales</p></div><div className="chart-period-select"><SelectField value={String(trendMonths)} onChange={(value) => setTrendMonths(Number(value))} label="Sales trend period"><option value="3">3-month view</option><option value="6">6-month view</option><option value="12">12-month view</option></SelectField></div></div>
           <div className="chart-area">
             <div className="chart-y-labels">{[4, 3, 2, 1, 0].map((division) => <span key={division}>{peso(chartMaximum * division / 4)}</span>)}</div>
             <svg className="revenue-chart" viewBox="0 0 400 170" preserveAspectRatio="none" role="img" aria-labelledby="sales-chart-title sales-chart-description">
               <title id="sales-chart-title">Monthly sales revenue</title>
-              <desc id="sales-chart-description">Revenue from recorded sales over the 12 months ending with the latest recorded sale.</desc>
+              <desc id="sales-chart-description">Revenue from recorded sales over the selected period ending with the latest recorded sale.</desc>
               <defs><linearGradient id="revenue-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#0d9b70" stopOpacity=".20" /><stop offset="100%" stopColor="#0d9b70" stopOpacity="0" /></linearGradient></defs>
               {[16, 48, 80, 112, 144].map((y) => <line key={y} x1="0" x2="400" y1={y} y2={y} stroke="#e6eaed" strokeDasharray="2 4" />)}
               {chartPoints.length > 0 ? <>
@@ -108,7 +110,7 @@ export default function DashboardView({ data, role = "admin" }) {
                 {chartPoints.map((point) => <circle key={point.key} cx={point.x} cy={point.y} r="3.5" fill="#078b64" stroke="white" strokeWidth="2"><title>{point.label}: {peso(point.revenue)}</title></circle>)}
               </> : <text x="200" y="82" textAnchor="middle" fill="#79858e" fontSize="11">No sales recorded yet</text>}
             </svg>
-            <div className="chart-x-labels"><span>{dateLabel(0)}</span><span>{dateLabel(5)}</span><span>{dateLabel(11)}</span></div>
+            <div className="chart-x-labels"><span>{dateLabel(0)}</span><span>{dateLabel(Math.floor((trendMonths - 1) / 2))}</span><span>{dateLabel(trendMonths - 1)}</span></div>
           </div>
         </section>
         <section className="surface category-surface">
