@@ -116,7 +116,7 @@ export default function DashboardView({ data, role = "admin" }) {
       <PageHeader title="Dashboard" subtitle="Overview of your products inventory and sales" />
       <div className="metric-grid dashboard-metrics">
         <MetricCard label="Products" value={baseProducts.length} icon={Boxes} tone="blue" />
-        <MetricCard label="Total sales" value={sales.length} icon={ShoppingCart} tone="green" />
+        <MetricCard label="Total sales" value={currentMonthSales.length} icon={ShoppingCart} tone="green" detail={monthLabel} />
         <MetricCard label="Revenue" value={peso(revenue)} icon={CircleDollarSign} tone="gold" detail={monthLabel} />
         {role !== "staff" ? <MetricCard label="Gross profit" value={peso(profit)} icon={ChartColumn} tone="violet" detail={monthLabel} /> : null}
         <MetricCard label="Total stock" value={stock} icon={Activity} tone="blue" detail="units" />
