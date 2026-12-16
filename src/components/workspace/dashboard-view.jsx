@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Activity, AlertTriangle, Boxes, ChartColumn, CircleDollarSign, ShoppingCart } from "lucide-react";
 import Link from "next/link";
 import { formatDate, peso } from "../../lib/inventory/demo-data";
@@ -47,14 +47,43 @@ function getChartMaximum(value) {
   return niceStep * magnitude * 4;
 }
 
+function getPhilippinesMonthKey(date) {
+  if (!Number.isFinite(date.getTime())) return "";
+  const parts = new Intl.DateTimeFormat("en-PH", {
+    year: "numeric",
+    month: "2-digit",
+    timeZone: "Asia/Manila",
+  }).formatToParts(date);
+  const year = parts.find((part) => part.type === "year")?.value;
+  const month = parts.find((part) => part.type === "month")?.value;
+  return year && month ? `${year}-${month}` : "";
+}
+
 export default function DashboardView({ data, role = "admin" }) {
   const [trendMonths, setTrendMonths] = useState(12);
+  const [now, setNow] = useState(() => new Date());
   const { products, sales } = data;
   const baseProducts = data.baseProducts ?? products;
-  const revenue = sales.reduce((total, sale) => total + sale.quantity * Number(sale.unitPrice), 0);
-  const profit = sales.reduce((total, sale) => total + sale.quantity * (Number(sale.unitPrice) - Number(sale.costPrice)), 0);
+  const currentMonthKey = getPhilippinesMonthKey(now);
+  const currentMonthSales = sales.filter((sale) => {
+    const saleDate = new Date(sale.createdAt);
+    return getPhilippinesMonthKey(saleDate) === currentMonthKey;
+  });
+  const monthLabel = new Intl.DateTimeFormat("en-PH", {
+    month: "long",
+    year: "numeric",
+    timeZone: "Asia/Manila",
+  }).format(now);
+  const revenue = currentMonthSales.reduce((total, sale) => total + sale.quantity * Number(sale.unitPrice), 0);
+  const profit = currentMonthSales.reduce((total, sale) => total + sale.quantity * (Number(sale.unitPrice) - Number(sale.costPrice)), 0);
   const stock = products.reduce((total, product) => total + product.quantity, 0);
   const lowStock = products.filter((product) => product.quantity <= product.minStock).length;
+
+  useEffect(() => {
+    const refreshAtMonthChange = () => setNow(new Date());
+    const intervalId = window.setInterval(refreshAtMonthChange, 60 * 1000);
+    return () => window.clearInterval(intervalId);
+  }, []);
   const bestsellers = [...products].sort((a, b) =>
     sales.filter((sale) => sale.variantId === b.id).reduce((sum, sale) => sum + sale.quantity, 0)
     - sales.filter((sale) => sale.variantId === a.id).reduce((sum, sale) => sum + sale.quantity, 0)
@@ -88,8 +117,8 @@ export default function DashboardView({ data, role = "admin" }) {
       <div className="metric-grid dashboard-metrics">
         <MetricCard label="Products" value={baseProducts.length} icon={Boxes} tone="blue" />
         <MetricCard label="Total sales" value={sales.length} icon={ShoppingCart} tone="green" />
-        <MetricCard label="Revenue" value={peso(revenue)} icon={CircleDollarSign} tone="gold" />
-        {role !== "staff" ? <MetricCard label="Gross profit" value={peso(profit)} icon={ChartColumn} tone="violet" /> : null}
+        <MetricCard label="Revenue" value={peso(revenue)} icon={CircleDollarSign} tone="gold" detail={monthLabel} />
+        {role !== "staff" ? <MetricCard label="Gross profit" value={peso(profit)} icon={ChartColumn} tone="violet" detail={monthLabel} /> : null}
         <MetricCard label="Total stock" value={stock} icon={Activity} tone="blue" detail="units" />
         <MetricCard label="Low stock" value={lowStock} icon={AlertTriangle} tone="red" href="/inventory?status=low" />
       </div>
