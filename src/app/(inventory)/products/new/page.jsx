@@ -10,7 +10,9 @@ export default async function NewProductPage({ searchParams }) {
   const user = isAuthConfigured ? await requireRoleUser(["admin", "manager", "staff"]) : null;
   const role = user?.serverMetadata?.role === "admin" ? "admin" : user?.serverMetadata?.role === "manager" ? "manager" : "staff";
   if (role === "staff" && !productId) forbidden();
-  const product = productId ? await getProductById(productId) : null;
+  const product = productId
+    ? await getProductById(productId, { includeCostPrices: role !== "staff" })
+    : null;
   if (productId && !product) notFound();
   const { productTypes, categories } = await getProductTaxonomy();
   return (

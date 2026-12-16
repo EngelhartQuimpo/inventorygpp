@@ -7,5 +7,6 @@ export default async function ReorderAlertsPage() {
   const role = user?.serverMetadata?.role === "admin" || user?.serverMetadata?.role === "manager"
     ? user.serverMetadata.role
     : user ? "staff" : "admin";
-  return <ReorderView reorders={(await getInventoryData()).reorders} role={role} />;
+  const data = await getInventoryData({ includeCostPrices: role !== "staff" });
+  return <ReorderView reorders={data.reorders} role={role} />;
 }

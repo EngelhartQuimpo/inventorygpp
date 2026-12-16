@@ -8,5 +8,6 @@ export default async function InventoryPage({ searchParams }) {
   const role = user?.serverMetadata?.role === "admin" || user?.serverMetadata?.role === "manager"
     ? user.serverMetadata.role
     : user ? "staff" : "admin";
-  return <InventoryView products={(await getInventoryData()).products} role={role} initialStatus={status === "low" ? "low" : "all"} />;
+  const data = await getInventoryData({ includeCostPrices: role !== "staff" });
+  return <InventoryView products={data.products} role={role} initialStatus={status === "low" ? "low" : "all"} />;
 }

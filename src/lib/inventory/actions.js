@@ -26,7 +26,7 @@ const variantSchema = z.object({
   storage: optionalText(100),
   color: optionalText(100),
   price: z.coerce.number().finite().positive(),
-  costPrice: z.coerce.number().finite().min(0),
+  costPrice: z.coerce.number().finite().min(0).optional(),
   quantity: z.coerce.number().int().min(0),
   minStock: z.coerce.number().int().min(0),
   maxStock: z.coerce.number().int().positive(),
@@ -181,6 +181,9 @@ export async function createProduct(_previousState, formData) {
   const actorName = user.displayName || user.primaryEmail || "Team member";
   const parsed = parseProductForm(formData);
   if (!parsed.success) return { error: "Check the product details and variations, including unique SKUs and stock limits." };
+  if (parsed.data.variants.some((variant) => variant.costPrice === undefined)) {
+    return { error: "A cost price is required for every variation." };
+  }
   if (!process.env.DATABASE_URL) return { error: "Connect Neon before saving inventory. See SETUP.md." };
 
   const { getPrismaClient } = await import("../db");
@@ -264,6 +267,9 @@ export async function updateProduct(_previousState, formData) {
   const productId = productIdResult.data;
   const parsed = parseProductForm(formData);
   if (!parsed.success) return { error: "Check the product details and variations, including unique SKUs and stock limits." };
+  if (role !== "staff" && parsed.data.variants.some((variant) => variant.costPrice === undefined)) {
+    return { error: "A cost price is required for every variation." };
+  }
   if (!process.env.DATABASE_URL) return { error: "Connect Neon before editing inventory. See SETUP.md." };
 
   const { getPrismaClient } = await import("../db");
@@ -304,7 +310,6 @@ export async function updateProduct(_previousState, formData) {
         const status = input.status ?? previous.status;
         if (role === "staff" && (
           input.price !== Number(previous.price)
-          || input.costPrice !== Number(previous.costPrice)
           || input.quantity !== previous.quantity
           || input.minStock !== previous.minStock
           || input.maxStock !== previous.maxStock
@@ -341,7 +346,7 @@ export async function updateProduct(_previousState, formData) {
           storage: input.storage || null,
           color: input.color || null,
           price: input.price,
-          costPrice: input.costPrice,
+          costPrice: role === "staff" ? Number(existingById.get(input.id).costPrice) : input.costPrice,
           quantity: input.quantity,
           minStock: input.minStock,
           maxStock: input.maxStock,

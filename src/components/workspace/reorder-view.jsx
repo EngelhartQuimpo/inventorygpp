@@ -75,7 +75,7 @@ export default function ReorderView({ reorders, role = "staff" }) {
               <th>Stock</th>
               <th>Min / Max</th>
               <th>Reorder qty</th>
-              <th>Est. cost</th>
+              {canManage ? <th>Est. cost</th> : null}
               <th>Priority</th>
               <th>Status</th>
               <th>Created</th>
@@ -125,7 +125,7 @@ export default function ReorderView({ reorders, role = "staff" }) {
                       <strong>{item.quantity}</strong>
                     )}
                   </td>
-                  <td>{peso(estimateQuantity * item.product.costPrice)}</td>
+                  {canManage ? <td>{peso(estimateQuantity * item.product.costPrice)}</td> : null}
                   <td>
                     <span className={`status-pill ${priority === "Critical" ? "status-danger" : priority === "High" ? "status-warning" : "status-neutral"}`}>
                       {priority}

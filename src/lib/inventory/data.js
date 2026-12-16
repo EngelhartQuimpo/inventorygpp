@@ -101,9 +101,36 @@ function flattenProduct(product) {
   };
 }
 
-export async function getInventoryData() {
+function omitCostPrice(record) {
+  if (!record) return record;
+  const safeRecord = { ...record };
+  delete safeRecord.costPrice;
+  return safeRecord;
+}
+
+function omitInventoryCostPrices(data) {
+  return {
+    ...data,
+    products: data.products.map(omitCostPrice),
+    sales: data.sales.map((sale) => ({
+      ...omitCostPrice(sale),
+      variant: omitCostPrice(sale.variant),
+    })),
+    movements: data.movements.map((movement) => ({
+      ...movement,
+      variant: omitCostPrice(movement.variant),
+    })),
+    reorders: data.reorders.map((reorder) => ({
+      ...reorder,
+      product: omitCostPrice(reorder.product),
+      variant: omitCostPrice(reorder.variant),
+    })),
+  };
+}
+
+export async function getInventoryData({ includeCostPrices = true } = {}) {
   if (!process.env.DATABASE_URL) {
-    return {
+    const data = {
       productTypes: demoProductTypes,
       categories: demoCategories,
       baseProducts: demoProducts.map(flattenProduct),
@@ -114,6 +141,7 @@ export async function getInventoryData() {
       movements: demoMovements,
       reorders: demoReorders,
     };
+    return includeCostPrices ? data : omitInventoryCostPrices(data);
   }
 
   const { isAuthConfigured } = await import("../auth/server");
@@ -151,7 +179,7 @@ export async function getInventoryData() {
   const mappedProducts = products.map(mapProduct);
   const productTypeByCategory = new Map(categories.map(({ name, productType }) => [name, productType.name]));
 
-  return {
+  const data = {
     productTypes: productTypes.map(({ id, name, slug }) => ({ id, name, slug })),
     categories: categories.map(({ id, name, productTypeId }) => ({ id, name, productTypeId })),
     baseProducts: mappedProducts.map(flattenProduct),
@@ -162,6 +190,7 @@ export async function getInventoryData() {
     movements: movements.map(mapMovement),
     reorders: reorders.map(mapReorder),
   };
+  return includeCostPrices ? data : omitInventoryCostPrices(data);
 }
 
 export async function getProductTaxonomy() {
@@ -180,10 +209,11 @@ export async function getProductTaxonomy() {
   };
 }
 
-export async function getProductById(id) {
+export async function getProductById(id, { includeCostPrices = true } = {}) {
   if (!process.env.DATABASE_URL) {
     const product = demoProducts.find((item) => item.id === id);
-    return product ?? null;
+    if (!product || includeCostPrices) return product ?? null;
+    return { ...product, variants: product.variants.map(omitCostPrice) };
   }
 
   const { getPrismaClient } = await import("../db");
@@ -192,7 +222,11 @@ export async function getProductById(id) {
     where: { id },
     include: { productType: true, category: true, variants: true },
   });
-  return product ? mapProduct(product) : null;
+  if (!product) return null;
+  const mappedProduct = mapProduct(product);
+  return includeCostPrices
+    ? mappedProduct
+    : { ...mappedProduct, variants: mappedProduct.variants.map(omitCostPrice) };
 }
 
 export async function getManagedUsers() {

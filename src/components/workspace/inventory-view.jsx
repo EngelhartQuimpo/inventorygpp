@@ -56,12 +56,16 @@ export default function InventoryView({ products, role = "staff", title = "Inven
   }
 
   function exportCsv() {
+    const headers = ["Product", "Brand", "Product Type", "Category", "Storage / Size", "Color", "SKU", "Price"];
+    if (canManage) headers.push("Cost Price");
+    headers.push("Quantity", "Minimum", "Maximum", "Status");
     const rows = [
-      ["Product", "Brand", "Product Type", "Category", "Storage / Size", "Color", "SKU", "Price", "Cost Price", "Quantity", "Minimum", "Maximum", "Status"],
+      headers,
       ...filtered.map((variant) => [
         variant.name, variant.brand, variant.productType, variant.category, variant.storage || "",
-        variant.color || "", variant.sku, variant.price, variant.costPrice, variant.quantity,
-        variant.minStock, variant.maxStock, variant.status,
+        variant.color || "", variant.sku, variant.price,
+        ...(canManage ? [variant.costPrice] : []),
+        variant.quantity, variant.minStock, variant.maxStock, variant.status,
       ]),
     ];
     const csv = rows.map((row) => row.map(csvCell).join(",")).join("\r\n");
