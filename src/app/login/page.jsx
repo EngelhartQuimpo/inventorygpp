@@ -91,7 +91,7 @@ function LoginContent({ app, configured }) {
   return (
     <main className="login-page">
       <div className="login-backdrop" aria-hidden="true" />
-      <Link href="/" className="login-back-link"><ArrowLeft size={16} /> Back to GPP Power Gadgetshop</Link>
+      <Link href="/" className="login-back-link"><ArrowLeft size={16} />Go to homepage</Link>
       <section className="login-panel">
         <img src="/gpp.png" alt="GPP Powers Gadgetshop" className="login-logo" />
         <p className="login-eyebrow">TEAM ACCESS</p>

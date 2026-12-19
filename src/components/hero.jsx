@@ -32,10 +32,10 @@ export default function Hero() {
           <p id="about" className="home-description mx-auto mt-5 max-w-xl text-pretty text-base leading-7 sm:text-lg">
             This website is dedicated solely to managing GPP Power Gadgetshop inventory.
           </p>
-          <figure className="home-dashboard-preview mx-auto mt-8">
+          <figure className="home-dashboard-preview mx-auto mt-3">
             <img
-              src="/gpp-dashboard-preview.png"
-              alt="GPP inventory system dashboard preview"
+              src="/gpp opening1.jpg"
+              alt="GPP Shop"
               className="h-auto w-full"
             />
           </figure>
